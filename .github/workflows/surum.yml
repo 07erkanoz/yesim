@@ -1,0 +1,151 @@
+# Yeşim sürümü: "v1.2.3" etiketi gönderilince Android (yayın anahtarıyla imzalı) ve LifeOS paketini derler,
+# sürüm sayfasına SHA-256'larıyla yükler. Elle çalıştırınca ("Run workflow") yalnız derler; "yayinla" seçilirse
+# verilen sürümü de yayımlar.
+#
+# Gizli değerler: ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS.
+# İsteğe bağlı LIFEOS_DEPO_TOKEN (07erkanoz/lifeos-depo'ya Contents yazma yetkili token): varsa yeni APK
+# LifeOS Mağaza'nın bağlandığı lifeos-depo "yesim" sürümüne de konur.
+name: Sürüm
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      yayinla:
+        description: "Sürüm sayfasına yükle"
+        type: boolean
+        default: false
+      surum:
+        description: "Yayımlanacak sürüm (ör. 1.0.1); boşsa pubspec.yaml'daki"
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+
+jobs:
+  hazirlik:
+    runs-on: ubuntu-latest
+    outputs:
+      surum: ${{ steps.s.outputs.surum }}
+      derleme: ${{ steps.s.outputs.derleme }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: s
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then v="${GITHUB_REF_NAME#v}";
+          elif [ -n "${{ inputs.surum }}" ]; then v="${{ inputs.surum }}";
+          else v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//'); fi
+          pub=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          if [ "$v" != "$pub" ]; then echo "::error::Etiket ($v) pubspec.yaml sürümüyle ($pub) aynı değil"; exit 1; fi
+          echo "surum=$v" >> "$GITHUB_OUTPUT"
+          # Android sürüm kodu hep artmalı: elle derlenen 2'nin üstünden başlar.
+          echo "derleme=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: hazirlik
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      - name: Yayın anahtarı
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SP: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KS" ]; then echo "::error::ANDROID_KEYSTORE_BASE64 yok"; exit 1; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/yesim-release.jks"
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' "$SP" "$KP" "$KA" "$RUNNER_TEMP/yesim-release.jks" > "$RUNNER_TEMP/key.properties"
+          echo "YESIM_KEY_PROPERTIES=$RUNNER_TEMP/key.properties" >> "$GITHUB_ENV"
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release --build-name=${{ needs.hazirlik.outputs.surum }} --build-number=${{ needs.hazirlik.outputs.derleme }}
+      - name: İmzayı doğrula
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -i "SHA-256"
+      - run: |
+          mkdir out
+          cp build/app/outputs/flutter-apk/app-release.apk out/yesim-${{ needs.hazirlik.outputs.surum }}.apk
+          cp build/app/outputs/flutter-apk/app-release.apk out/yesim.apk
+          rm -f "$RUNNER_TEMP/yesim-release.jks" "$RUNNER_TEMP/key.properties"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: out/ }
+
+  lifeos:
+    needs: hazirlik
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Derleme araçları
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libasound2-dev libpulse-dev
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      - run: flutter pub get
+      - run: flutter build linux --release --build-name=${{ needs.hazirlik.outputs.surum }} --build-number=${{ needs.hazirlik.outputs.derleme }}
+      - name: Paket arşivi
+        run: |
+          v=${{ needs.hazirlik.outputs.surum }}
+          mkdir -p out paket/yesim
+          cp -a build/linux/x64/release/bundle/. paket/yesim/
+          cp linux/packaging/yesim.desktop linux/packaging/yesim.png assets/fonts/OFL-Fraunces.txt assets/fonts/OFL-Nunito.txt paket/yesim/
+          tar -C paket -czf "out/yesim-$v-x86_64.tar.gz" yesim
+      - uses: actions/upload-artifact@v4
+        with: { name: lifeos, path: out/ }
+
+  yayin:
+    needs: [hazirlik, android, lifeos]
+    if: github.ref_type == 'tag' || inputs.yayinla
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ needs.hazirlik.outputs.surum }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Sürüm sayfası
+        run: |
+          cd out
+          sums=$(sha256sum yesim-$V.apk yesim-$V-x86_64.tar.gz)
+          cat > notlar.md <<NOT
+          Yeşim Mahjong $V
+
+          - **Android 7 ve üstü:** \`yesim-$V.apk\` (yayın anahtarıyla imzalı)
+          - **LifeOS:** LifeOS Mağaza'dan kurulur ve güncellenir; \`yesim-$V-x86_64.tar.gz\` Mağaza paketinin kaynağıdır.
+
+          SHA-256
+          \`\`\`
+          $sums
+          \`\`\`
+          NOT
+          if gh release view "v$V" >/dev/null 2>&1; then
+            gh release upload "v$V" yesim-$V.apk yesim.apk yesim-$V-x86_64.tar.gz --clobber
+            gh release edit "v$V" --notes-file notlar.md
+          else
+            gh release create "v$V" yesim-$V.apk yesim.apk yesim-$V-x86_64.tar.gz --title "Yeşim Mahjong $V" --notes-file notlar.md
+          fi
+          echo "### Yayımlandı: v$V" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; echo "$sums" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: LifeOS Mağaza'nın Android bağlantısı (lifeos-depo)
+        env:
+          DEPO_TOKEN: ${{ secrets.LIFEOS_DEPO_TOKEN }}
+        run: |
+          if [ -z "$DEPO_TOKEN" ]; then
+            echo "LIFEOS_DEPO_TOKEN yok; lifeos-depo'daki yesim.apk elle yenilenmeli." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          GH_TOKEN="$DEPO_TOKEN" gh release upload yesim out/yesim.apk --clobber --repo 07erkanoz/lifeos-depo
+          echo "lifeos-depo 'yesim' sürümündeki APK yenilendi." >> "$GITHUB_STEP_SUMMARY"
