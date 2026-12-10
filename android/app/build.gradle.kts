@@ -1,7 +1,22 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Yayın imzası: anahtar repoda değildir. Sırayla YESIM_KEY_PROPERTIES ortam değişkeni,
+// android/key.properties (git dışı) ve ~/.yesim-imza/key.properties aranır; hiçbiri yoksa
+// derleme hata vermez, geliştirme (debug) anahtarıyla imzalanır.
+val yayinImzasi = Properties().apply {
+    val adaylar = listOfNotNull(
+        System.getenv("YESIM_KEY_PROPERTIES"),
+        rootProject.file("key.properties").path,
+        System.getProperty("user.home") + "/.yesim-imza/key.properties",
+    )
+    adaylar.map { file(it) }.firstOrNull { it.exists() }?.let { load(FileInputStream(it)) }
 }
 
 android {
@@ -15,7 +30,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "org.lifeos.yesim"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -29,11 +43,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (yayinImzasi.containsKey("storeFile")) {
+            create("yayin") {
+                storeFile = file(yayinImzasi.getProperty("storeFile"))
+                storePassword = yayinImzasi.getProperty("storePassword")
+                keyAlias = yayinImzasi.getProperty("keyAlias")
+                keyPassword = yayinImzasi.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (yayinImzasi.containsKey("storeFile")) {
+                signingConfigs.getByName("yayin")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
