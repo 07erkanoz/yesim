@@ -51,7 +51,8 @@ Future<void> main() async {
   final diag = Platform.environment['YESIM_DIAG'] == '1';
   // Eski sürümlerden gelen ilerleme için kazanılmış başarımları ver.
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    Future<void>.delayed(const Duration(milliseconds: 1500), checkAchievements);
+    // Geliştirme taklidinde (YESIM_PROGRESS) başarım bildirimi çıkmasın.
+    if (!Progress.instance.noSave) Future<void>.delayed(const Duration(milliseconds: 1500), checkAchievements);
   });
   runApp(SnapshotHost(child: diag ? const Directionality(textDirection: TextDirection.ltr, child: DiagScene()) : const YesimApp()));
 }
