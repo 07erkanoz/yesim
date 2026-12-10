@@ -1,0 +1,1327 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/animation.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../audio/sfx.dart';
+import '../core/board.dart';
+import '../core/game.dart';
+import '../core/layout.dart';
+import 'board_3d.dart' show hitTest3d;
+
+/// Tahta uzayı ölçüleri (taş genişliği 100 birim).
+const double kW = 100, kH = 130, kD = 18;
+
+enum BoardEvent { won, stuck, matched, changed }
+
+class Particle {
+  Offset p, v;
+  double life, maxLife, size, spin, angle;
+  Color color;
+  final int shape; // 0 daire, 1 elmas, 2 yaprak
+  Particle(this.p, this.v, this.maxLife, this.size, this.color, this.shape,
+      {this.spin = 0, this.angle = 0})
+      : life = maxLife;
+}
+
+class Ring {
+  final Offset p;
+  double t = 0;
+  final Color color;
+  Ring(this.p, this.color);
+}
+
+/// Havai fişek kıvılcımı: iz bırakır, sıcak beyazdan renge, renkten köze döner.
+class Spark {
+  Offset p, v;
+  double life;
+  final double maxLife, size, drag, gravity;
+  final Color color;
+  final bool crackle;
+  final List<Offset> trail = [];
+  final int trailLen;
+  Spark(this.p, this.v, this.maxLife, this.size, this.color,
+      {this.drag = 1.6, this.gravity = 260, this.crackle = false, this.trailLen = 7})
+      : life = maxLife;
+}
+
+/// Yükselen fişek gövdesi; tepe noktasında patlar.
+class Shell {
+  Offset p, v;
+  final int kind; // 0 küre, 1 söğüt, 2 halka, 3 çıtırtılı
+  final Color color, color2;
+  final List<Offset> trail = [];
+  Shell(this.p, this.v, this.kind, this.color, this.color2);
+}
+
+/// Patlama anı ışığı.
+class Flash {
+  final Offset p;
+  final Color color;
+  double t = 0;
+  Flash(this.p, this.color);
+}
+
+/// Yıldırım: gökten hedefe inen kırık çizgi.
+class Bolt {
+  final List<Offset> points;
+  double t = 0;
+  Bolt(this.points);
+}
+
+class FloatText {
+  final Offset p;
+  final String text;
+  double t = 0;
+  final Color color;
+  FloatText(this.p, this.text, this.color);
+}
+
+/// Eşleşen ve tahtadan uçarak ayrılan taş.
+class Flyer {
+  final int slot, face;
+  final Offset from, meet;
+  final int side; // -1 sol, +1 sağ
+  final bool returning; // geri alma: buluşma noktasından yerine döner
+  double t = 0;
+  bool burst = false;
+  Flyer(this.slot, this.face, this.from, this.meet, this.side, {this.returning = false});
+
+  double get duration => returning ? 0.32 : 0.34;
+}
+
+/// Taş başına görsel durum.
+class TileVis {
+  double lift = 0, liftTarget = 0;
+  double appear = 1; // 0..1
+  double appearDelay = 0;
+  double shake = 0; // kalan süre
+  double flash = 0; // engelleyen vurgusu, kalan süre
+  double pop = 0; // yaylanma, kalan süre
+  double glint = -1; // parıltı ilerlemesi 0..1; -1 yok
+  double glintDelay = 0;
+  bool hidden = false; // geri dönüş uçuşu sürerken
+  double reveal = 1; // gizemli taşın dönüp açılması 0..1
+  bool hint = false;
+}
+
+/// Oyun mantığını görsel efektlerle birleştiren denetleyici.
+class BoardController extends ChangeNotifier {
+  Game game;
+  final void Function(BoardEvent)? onEvent;
+
+  late List<TileVis> vis;
+  late List<int> shownFaces;
+  late List<int> drawOrder;
+  final List<Flyer> flyers = [];
+  final List<Particle> particles = [];
+  final List<Ring> rings = [];
+  final List<FloatText> texts = [];
+  final List<Spark> sparks = [];
+  final List<Shell> shells = [];
+  final List<Flash> flashes = [];
+
+  /// Kamera: tahta uzayında görünen dikdörtgen.
+  Rect camera = Rect.zero;
+  Rect _camFrom = Rect.zero, _camTo = Rect.zero;
+  double _camT = 1;
+  Size viewSize = Size.zero;
+
+  int? hovered;
+  double time = 0;
+  double _lastMatchTime = -10;
+  int combo = 0;
+  int hintsUsed = 0, undosUsed = 0, shufflesUsed = 0;
+  double elapsed = 0;
+  bool _won = false;
+
+  // Karıştırma animasyonu
+  double shuffleT = -1;
+  List<int>? _pendingFaces;
+
+  // Açılış dağıtımı sesleri
+  final List<double> _dealSounds = [];
+  double _dealStart = 0;
+
+  VoidCallback? requestTick;
+  final _rnd = math.Random();
+
+  /// Ekran sarsıntısı genliği (tahta birimi).
+  double shakeAmp = 0;
+
+  /// Masaüstü paralaksı: imlecin merkeze göre konumu (-1..1).
+  Offset parallax = Offset.zero;
+  Offset _parallaxTarget = Offset.zero;
+
+  /// Kazanınca havai fişek takvimi.
+  final List<(double, Offset)> _fireworks = [];
+  Timer? _idle;
+
+  static const double popDur = 0.38;
+
+  /// Kombo penceresi (Kombo Ustası yeteneğiyle uzar).
+  double comboWindow = 3.2;
+
+  /// Oyun saati gerçek zamanla ilerler (animasyon olmasa da). Ekran her
+  /// saniye çağırır.
+  void advanceClock(double dt) {
+    if (!_won && !paused && board.remaining < board.size && !timeFrozen) elapsed += dt;
+  }
+
+  /// Süre bitimi gibi durumlarda saat durur.
+  bool paused = false;
+
+  /// Kum Saati: bu zamana kadar süre işlemez.
+  double freezeUntil = -1;
+  bool get timeFrozen => time < freezeUntil;
+
+  /// Fener: eşleşebilen çiftlere atanan renkler ve bitiş zamanı.
+  final Map<int, Color> lantern = {};
+  double lanternUntil = -1;
+
+  final List<Bolt> bolts = [];
+
+  /// Öğretici: elin göstereceği çift.
+  (int, int)? tutorialPair;
+  double tutorialStart = 0;
+
+  void showTutorial((int, int)? pair) {
+    tutorialPair = pair;
+    tutorialStart = time;
+    _kick();
+  }
+
+  /// Bir sonraki karede sırayla patlatılacak ejder çiftleri.
+  final List<(double, int, int)> _dragonQueue = [];
+
+  /// Bir buz kırılınca bildirilir (günlük görev için).
+  VoidCallback? onThaw;
+
+  /// Özel taş eşleşince (tür, konum) bildirilir.
+  void Function(int type, Offset at)? onSpecial;
+
+  /// Açığa çıkmış gizemli taşlar.
+  final Set<int> revealed = {};
+
+  /// Şu an donuk olan buzlu taşlar (çözülme anını yakalamak için).
+  Set<int> frozen = {};
+
+  Set<int> _frozenNow() => {for (final i in board.ice) if (board.present[i] && board.isFrozen(i)) i};
+
+  bool _wasLocked = false;
+
+  /// Anahtarlar kalkınca kilitler sırayla açılır.
+  void _unlockCheck() {
+    final lockedNow = board.locks.isNotEmpty && !board.unlocked;
+    if (_wasLocked && !lockedNow) {
+      var k = 0;
+      for (final i in board.locks) {
+        if (!board.present[i]) continue;
+        final at = slotRect(i).center;
+        final delay = k * 0.06;
+        k++;
+        Future<void>.delayed(Duration(milliseconds: (delay * 1000).round()), () {
+          for (var j = 0; j < 14; j++) {
+            final a = _rnd.nextDouble() * math.pi * 2;
+            particles.add(Particle(at, Offset(math.cos(a), math.sin(a)) * (250 + _rnd.nextDouble() * 400), 0.6,
+                5 + _rnd.nextDouble() * 5, j.isEven ? const Color(0xFFFFD98A) : const Color(0xFFFFFFFF), 1, spin: 10));
+          }
+          vis[i].pop = popDur;
+          vis[i].glint = 0;
+          _kick();
+        });
+      }
+      rings.add(Ring(camera.center, const Color(0xFFFFD98A)));
+      Sfx.instance.unlock();
+      HapticFeedback.heavyImpact();
+    }
+    _wasLocked = lockedNow;
+  }
+
+  /// Az önce çözülen buzlar için kırılma efekti.
+  void _thawCheck() {
+    final now = _frozenNow();
+    for (final i in frozen) {
+      if (!now.contains(i) && board.present[i]) {
+        final at = slotRect(i).center;
+        for (var k = 0; k < 24; k++) {
+          final a = _rnd.nextDouble() * math.pi * 2;
+          particles.add(Particle(at + Offset((_rnd.nextDouble() - 0.5) * kW * 0.8, (_rnd.nextDouble() - 0.5) * kH * 0.8),
+              Offset(math.cos(a), math.sin(a)) * (250 + _rnd.nextDouble() * 500), 0.6 + _rnd.nextDouble() * 0.4,
+              6 + _rnd.nextDouble() * 9, k.isEven ? const Color(0xFFE3F1FF) : const Color(0xFF9EC3E6), 1,
+              spin: (_rnd.nextDouble() - 0.5) * 16));
+        }
+        rings.add(Ring(at, const Color(0xFFCFE8FF)));
+        vis[i].pop = popDur;
+        vis[i].glint = 0;
+        vis[i].glintDelay = 0.1;
+        Sfx.instance.iceBreak();
+        onThaw?.call();
+      }
+    }
+    frozen = now;
+  }
+
+  bool isHiddenMystery(int i) => game.specialOf(i) == Special.mystery && !revealed.contains(i);
+
+  BoardController(this.game, {this.onEvent}) {
+    _setup(deal: true);
+    // Boştayken arada bir rastgele serbest taşta parıltı: tahtayı canlı tutar,
+    // ticker'ı yalnızca o an çalıştırır.
+    _idle = Timer.periodic(const Duration(milliseconds: 3800), (_) => _idleGlint());
+  }
+
+  void _idleGlint() {
+    if (_won || isAnimating) return;
+    final free = board.freeSlots();
+    if (free.isEmpty) return;
+    final n = math.min(2, free.length);
+    for (var k = 0; k < n; k++) {
+      final v = vis[free[_rnd.nextInt(free.length)]];
+      v.glint = 0;
+      v.glintDelay = k * 0.25;
+    }
+    _kick();
+  }
+
+  @override
+  void dispose() {
+    _idle?.cancel();
+    super.dispose();
+  }
+
+  Geometry get geo => game.geo;
+  Board get board => game.board;
+
+  void newGame(Game g) {
+    game = g;
+    flyers.clear();
+    particles.clear();
+    rings.clear();
+    texts.clear();
+    _fireworks.clear();
+    sparks.clear();
+    shells.clear();
+    flashes.clear();
+    hintsUsed = undosUsed = shufflesUsed = 0;
+    elapsed = 0;
+    combo = 0;
+    _won = false;
+    _setup(deal: true);
+    notifyListeners();
+  }
+
+  void _setup({required bool deal}) {
+    final n = geo.size;
+    vis = List.generate(n, (_) => TileVis());
+    shownFaces = List.of(board.faces);
+    final slots = geo.layout.slots;
+    drawOrder = List.generate(n, (i) => i)
+      ..sort((a, b) {
+        final sa = slots[a], sb = slots[b];
+        if (sa.z != sb.z) return sa.z.compareTo(sb.z);
+        final da = sa.x + sa.y, db = sb.x + sb.y;
+        if (da != db) return da.compareTo(db);
+        return sa.x.compareTo(sb.x);
+      });
+    _dealSounds.clear();
+    _dealStart = time;
+    revealed.clear();
+    frozen = _frozenNow();
+    _wasLocked = board.locks.isNotEmpty && !board.unlocked;
+    for (var i = 0; i < n; i++) {
+      if (game.specialOf(i) == Special.mystery && board.present[i] && board.isFree(i)) revealed.add(i);
+    }
+    if (deal) {
+      // Katman katman, soldan-üstten dalga halinde dağıtım.
+      var k = 0;
+      for (final i in drawOrder) {
+        final s = slots[i];
+        final d = 0.12 + s.z * 0.28 + (s.x + s.y) * 0.014 + k * 0.0015;
+        vis[i]
+          ..appear = 0
+          ..appearDelay = d;
+        if (k % 4 == 0) _dealSounds.add(d + 0.3);
+        k++;
+      }
+      _dealSounds.sort();
+    }
+    _camT = 1;
+    camera = Rect.zero;
+    _kick();
+  }
+
+  // ---- Geometri ------------------------------------------------------------
+
+  Offset slotPos(int i) {
+    final s = geo.layout.slots[i];
+    if (active3d) return Offset(s.x * kW / 2, s.y * kH / 2);
+    return Offset(s.x * kW / 2 - s.z * kD, s.y * kH / 2 - s.z * kD) - parallax * (s.z * 2.5);
+  }
+
+  Rect slotRect(int i) {
+    final p = slotPos(i);
+    return Rect.fromLTWH(p.dx, p.dy, kW, kH);
+  }
+
+  Rect _boundsOf(Iterable<int> slots) {
+    Rect? r;
+    for (final i in slots) {
+      final rr = slotRect(i).inflate(0).translate(0, 0);
+      final full = Rect.fromLTRB(rr.left, rr.top, rr.right + kD, rr.bottom + kD);
+      r = r == null ? full : r.expandToInclude(full);
+    }
+    return r ?? Rect.fromLTWH(0, 0, kW, kH);
+  }
+
+  /// Görünüm boyutu değiştiğinde ya da taşlar azaldığında kamerayı ayarla.
+  void setViewSize(Size s) {
+    if (s == viewSize) return;
+    viewSize = s;
+    final t = _fitCamera(_boundsOf(board.presentSlots()));
+    camera = t;
+    _camTo = t;
+    _camT = 1;
+  }
+
+  Rect _fitCamera(Rect content) {
+    if (viewSize.isEmpty) return content;
+    final aspect = viewSize.width / viewSize.height;
+    var r = content.inflate(kW * 0.35);
+    // En fazla taş büyüklüğü: kısa kenarın ~1/5'i, en çok 150 px.
+    final maxTilePx = math.min(viewSize.shortestSide / 4.2, 150.0);
+    final minWidth = viewSize.width / maxTilePx * kW;
+    if (r.width < minWidth) r = Rect.fromCenter(center: r.center, width: minWidth, height: r.height);
+    // En-boy oranını görünüme uydur.
+    if (r.width / r.height < aspect) {
+      r = Rect.fromCenter(center: r.center, width: r.height * aspect, height: r.height);
+    } else {
+      r = Rect.fromCenter(center: r.center, width: r.width, height: r.width / aspect);
+    }
+    return r;
+  }
+
+  void _maybeRefit() {
+    final target = _fitCamera(_boundsOf(board.presentSlots()));
+    // Yalnızca belirgin değişimde kamerayı oynat (oyuncunun altından kaymasın).
+    if ((target.width - camera.width).abs() / camera.width < 0.1 &&
+        (target.center - camera.center).distance < kW * 0.8) {
+      return;
+    }
+    _camFrom = camera;
+    _camTo = target;
+    _camT = 0;
+    _kick();
+  }
+
+  // ---- Yakınlaştırma ve 3B ------------------------------------------------
+
+  /// Oyuncu yakınlaştırması (1 = tahtaya sığdır) ve kaydırma (tahta birimi).
+  double userZoom = 1;
+  Offset userPan = Offset.zero;
+  bool _resetting = false;
+
+  /// 3B görünüm: gerçek perspektif kamera. yaw = döner tabla açısı,
+  /// pitch = masaya eğilme (0 = tepeden bakış).
+  bool mode3d = false;
+  double yaw = 0, pitch = 0;
+  double _pitchUser = 0.72;
+  double _yawVel = 0, _pitchVel = 0;
+
+  /// 3B çizimin son karesindeki üst yüz dörtgenleri (dokunma için).
+  Map<int, List<Offset>> quads3d = {};
+  List<int> order3d = [];
+
+  /// 3B çizim etkin mi (geçiş sırasında da).
+  bool get active3d => mode3d || pitch > 0.02;
+
+  static const double maxZoom = 3.5;
+
+  /// Ekranda görünen tahta dikdörtgeni (sığdırma kamerası + oyuncu ayarı).
+  Rect get view {
+    if (camera.isEmpty) return camera;
+    return Rect.fromCenter(center: camera.center + userPan, width: camera.width / userZoom, height: camera.height / userZoom);
+  }
+
+  double get scale => viewSize.isEmpty || view.isEmpty ? 1 : viewSize.width / view.width;
+
+  Offset toBoard(Offset v) => view.topLeft + v / scale;
+  Offset toView(Offset b) => (b - view.topLeft) * scale;
+
+  bool get zoomed => userZoom > 1.01;
+
+  void _clampPan() {
+    final mx = (camera.width - camera.width / userZoom) / 2;
+    final my = (camera.height - camera.height / userZoom) / 2;
+    userPan = Offset(userPan.dx.clamp(-mx, mx), userPan.dy.clamp(-my, my));
+  }
+
+  /// [viewPoint] altındaki nokta yerinde kalacak biçimde yakınlaştır.
+  void zoomAt(Offset viewPoint, double zoom) {
+    _resetting = false;
+    final before = toBoard(viewPoint);
+    userZoom = zoom.clamp(1.0, maxZoom);
+    final after = toBoard(viewPoint);
+    userPan += before - after;
+    _clampPan();
+    _kick();
+  }
+
+  void panBy(Offset viewDelta) {
+    if (!zoomed) return;
+    _resetting = false;
+    userPan -= viewDelta / scale;
+    _clampPan();
+    _kick();
+  }
+
+  void zoomStep(double factor) => zoomAt(Offset(viewSize.width / 2, viewSize.height / 2), userZoom * factor);
+
+  /// Yumuşakça tahtaya sığdır.
+  void resetZoom() {
+    _resetting = true;
+    _kick();
+  }
+
+  void setMode3d(bool on) {
+    mode3d = on;
+    _yawVel = 0;
+    _pitchVel = 0;
+    _kick();
+  }
+
+  /// 3B: tek parmakla sürükleme tahtayı döndürür (yatay) ve eğer (dikey).
+  void orbit(Offset viewDelta) {
+    if (!mode3d) return;
+    yaw += viewDelta.dx * 0.0085;
+    _pitchUser = (_pitchUser - viewDelta.dy * 0.005).clamp(0.25, 1.15);
+    pitch = _pitchUser;
+    _yawVel = 0;
+    _pitchVel = 0;
+    _kick();
+  }
+
+  /// Parmak kalkınca hızla süzülmeye devam et (atalet).
+  void orbitFling(Offset velocity) {
+    if (!mode3d) return;
+    _yawVel = velocity.dx * 0.0085;
+    _pitchVel = -velocity.dy * 0.005;
+    _kick();
+  }
+
+  /// 3B'de açıyı ön cepheye sıfırla.
+  void resetOrbit() {
+    _yawVel = 0;
+    _pitchVel = 0;
+    _yawHome = true;
+    _pitchUser = 0.72;
+    _kick();
+  }
+
+  bool _yawHome = false;
+
+  // ---- Girdi ---------------------------------------------------------------
+
+  /// Dokunma: üstteki taş serbestse o; değilse 14 px toleransla en yakın
+  /// serbest taş; o da yoksa kilitli taşın kendisi.
+  int? hitTest(Offset view, {bool touch = true}) {
+    if (active3d) return hitTest3d(this, view);
+    final p = toBoard(view);
+    int? direct;
+    for (final i in drawOrder.reversed) {
+      if (!board.present[i]) continue;
+      if (slotRect(i).contains(p)) {
+        direct = i;
+        break;
+      }
+    }
+    if (direct != null && board.isFree(direct)) return direct;
+    final tol = (touch ? 14 : 4) / scale;
+    int? best;
+    var bestD = double.infinity;
+    for (final i in drawOrder) {
+      if (!board.present[i] || !board.isFree(i)) continue;
+      final r = slotRect(i);
+      if (!r.inflate(tol).contains(p)) continue;
+      final d = (r.center - p).distance;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best ?? direct;
+  }
+
+  void hover(Offset? view) {
+    if (view != null && !viewSize.isEmpty) {
+      _parallaxTarget = Offset(view.dx / viewSize.width * 2 - 1, view.dy / viewSize.height * 2 - 1);
+    } else {
+      _parallaxTarget = Offset.zero;
+    }
+    if ((_parallaxTarget - parallax).distance > 0.01) _kick();
+    int? h;
+    if (view != null) {
+      final i = hitTest(view, touch: false);
+      if (i != null && board.isFree(i)) h = i;
+    }
+    if (h == hovered) return;
+    hovered = h;
+    _updateLiftTargets();
+    _kick();
+  }
+
+  double _pan(int i) {
+    if (camera.isEmpty) return 0;
+    return ((slotRect(i).center.dx - camera.left) / camera.width) * 1.6 - 0.8;
+  }
+
+  void tapAt(Offset view) {
+    if (_won || shuffleT >= 0) return;
+    final i = hitTest(view);
+    if (i == null) return;
+    _clearHint();
+    _freeBefore = board.freeSlots().toSet();
+    final r = game.tap(i);
+    switch (r) {
+      case Selected(:final slot):
+        vis[slot].pop = popDur;
+        vis[slot].glint = 0;
+        vis[slot].glintDelay = 0.05;
+        Sfx.instance.select(pan: _pan(slot));
+        HapticFeedback.selectionClick();
+      case Deselected():
+        Sfx.instance.undo();
+      case Matched(:final a, :final b):
+        _onMatch(a, b);
+      case Blocked(:final slot, :final blockers):
+        vis[slot].shake = 0.26;
+        if (board.isFrozen(slot)) Sfx.instance.iceTap();
+        for (final j in blockers) {
+          vis[j].flash = 0.9;
+        }
+        Sfx.instance.blocked(pan: _pan(slot));
+        HapticFeedback.lightImpact();
+      case Ignored():
+        break;
+    }
+    _updateLiftTargets();
+    _kick();
+  }
+
+  Set<int> _freeBefore = {};
+
+  static const _praise = {3: 'Güzel!', 5: 'Harika!', 7: 'Muhteşem!', 10: 'Efsane!'};
+
+  void _onMatch(int a, int b) {
+    combo = (time - _lastMatchTime < comboWindow) ? combo + 1 : 1;
+    _lastMatchTime = time;
+    final ra = slotRect(a), rb = slotRect(b);
+    final meet = Offset.lerp(ra.center, rb.center, 0.5)! + const Offset(0, -kH * 0.25);
+    final aLeft = ra.center.dx <= rb.center.dx;
+    flyers
+      ..add(Flyer(a, shownFaces[a], ra.topLeft, meet, aLeft ? -1 : 1))
+      ..add(Flyer(b, shownFaces[b], rb.topLeft, meet, aLeft ? 1 : -1));
+    Sfx.instance.match(combo, pan: _pan(a));
+    HapticFeedback.mediumImpact();
+    if (combo >= 2) {
+      final word = _praise[combo];
+      texts.add(FloatText(meet + const Offset(0, -kH * 0.5), word == null ? 'x$combo' : '$word  x$combo',
+          combo >= 5 ? const Color(0xFFFFD54F) : const Color(0xFFFFFFFF)));
+    }
+    if (combo >= 3) shakeAmp = math.min(4.0 + combo * 1.5, 14);
+    // Bu eşleşmeyle serbest kalan taşlar: ışık süzülür, hafifçe zıplar.
+    final nowFree = board.freeSlots();
+    var k = 0;
+    for (final i in nowFree) {
+      if (_freeBefore.contains(i)) continue;
+      vis[i]
+        ..glint = 0
+        ..glintDelay = 0.3 + k * 0.07
+        ..pop = popDur + 0.3 + k * 0.07;
+      if (game.specialOf(i) == Special.mystery && !revealed.contains(i)) {
+        revealed.add(i);
+        vis[i].reveal = -0.35 - k * 0.07; // kısa bekleme, sonra dönüş
+      }
+      k++;
+    }
+    // Özel taş ödülleri
+    for (final i in [a, b]) {
+      final sp = game.specialOf(i);
+      final at = slotRect(i).center;
+      if (sp == Special.gold) {
+        _coinShower(at);
+        texts.add(FloatText(at + const Offset(0, -kH * 0.4), '+2', const Color(0xFFFFD54F)));
+        onSpecial?.call(sp, at);
+      } else if (sp == Special.gift) {
+        _giftBurst(at);
+        onSpecial?.call(sp, at);
+      }
+    }
+    onEvent?.call(BoardEvent.matched);
+    Future<void>.delayed(const Duration(milliseconds: 220), () {
+      _thawCheck();
+      _unlockCheck();
+      _kick();
+    });
+    Future<void>.delayed(const Duration(milliseconds: 380), () {
+      _maybeRefit();
+      _checkEnd();
+    });
+  }
+
+  void _checkEnd() {
+    if (game.isWon && !_won) {
+      _won = true;
+      _winBurst();
+      Sfx.instance.win();
+      onEvent?.call(BoardEvent.won);
+    } else if (game.isStuck) {
+      onEvent?.call(BoardEvent.stuck);
+    }
+  }
+
+  void _updateLiftTargets() {
+    for (var i = 0; i < vis.length; i++) {
+      vis[i].liftTarget = game.selected == i
+          ? 1
+          : (hovered == i ? 0.35 : 0);
+    }
+  }
+
+  /// Etkin ipucu çifti ve başlangıç zamanı.
+  (int, int)? hintPair;
+  double hintStart = 0;
+
+  void _clearHint() {
+    hintPair = null;
+    for (final v in vis) {
+      v.hint = false;
+    }
+  }
+
+  // ---- Komutlar ------------------------------------------------------------
+
+  bool get isWon => _won;
+
+  void undo() {
+    if (shuffleT >= 0) return;
+    final e = game.undo();
+    if (e == null) return;
+    undosUsed++;
+    _clearHint();
+    switch (e) {
+      case MatchEntry(:final a, :final b):
+        flyers.removeWhere((f) => f.slot == a || f.slot == b);
+        shownFaces[a] = board.faces[a];
+        shownFaces[b] = board.faces[b];
+        final ra = slotRect(a), rb = slotRect(b);
+        final meet = Offset.lerp(ra.center, rb.center, 0.5)! + const Offset(0, -kH * 0.25);
+        final aLeft = ra.center.dx <= rb.center.dx;
+        for (final (i, r, side) in [(a, ra, aLeft ? -1 : 1), (b, rb, aLeft ? 1 : -1)]) {
+          vis[i]
+            ..appear = 1
+            ..hidden = true;
+          flyers.add(Flyer(i, shownFaces[i], r.topLeft, meet, side, returning: true));
+        }
+      case ShuffleEntry():
+        _startShuffleAnim();
+    }
+    _won = false;
+    combo = 0;
+    frozen = _frozenNow();
+    _wasLocked = board.locks.isNotEmpty && !board.unlocked;
+    onEvent?.call(BoardEvent.changed);
+    Sfx.instance.undo();
+    _updateLiftTargets();
+    _maybeRefit();
+    _kick();
+  }
+
+  void redo() {
+    final e = game.redo();
+    if (e == null) return;
+    switch (e) {
+      case MatchEntry(:final a, :final b):
+        _onMatch(a, b);
+      case ShuffleEntry():
+        _startShuffleAnim();
+    }
+    _updateLiftTargets();
+    _kick();
+  }
+
+  void hint() {
+    if (shuffleT >= 0 || _won) return;
+    final m = game.hint();
+    if (m == null) {
+      onEvent?.call(BoardEvent.stuck);
+      return;
+    }
+    hintsUsed++;
+    _clearHint();
+    vis[m.$1].hint = true;
+    vis[m.$2].hint = true;
+    hintPair = m;
+    hintStart = time;
+    for (final i in [m.$1, m.$2]) {
+      rings.add(Ring(slotRect(i).center, const Color(0xFF9BF0D4)));
+      vis[i].pop = popDur;
+    }
+    Sfx.instance.hint();
+    _kick();
+  }
+
+  void shuffle() {
+    if (shuffleT >= 0 || _won) return;
+    if (!game.shuffle()) return;
+    shufflesUsed++;
+    _clearHint();
+    _thawCheck();
+    _startShuffleAnim();
+    onEvent?.call(BoardEvent.changed);
+    Sfx.instance.shuffle();
+    HapticFeedback.mediumImpact();
+  }
+
+  void _startShuffleAnim() {
+    _pendingFaces = List.of(board.faces);
+    shuffleT = 0;
+    _kick();
+  }
+
+  /// Son çözülebilir duruma geri sarar; geri dönen taşlar canlanarak belirir.
+  int rewindToSolvable() {
+    final before = List.of(board.present);
+    final n = game.rewindToSolvable();
+    if (n > 0) {
+      undosUsed += n;
+      flyers.clear();
+      for (final v in vis) {
+        v.hidden = false;
+      }
+      for (var i = 0; i < board.size; i++) {
+        if (board.present[i] && !before[i]) {
+          vis[i]
+            ..appear = 0
+            ..appearDelay = 0.04 * (i % 6);
+        }
+      }
+      shownFaces = List.of(board.faces);
+      _won = false;
+      combo = 0;
+      _updateLiftTargets();
+      _maybeRefit();
+      _kick();
+    }
+    return n;
+  }
+
+  // ---- Güçler --------------------------------------------------------------
+
+  /// Bir çifti oyuncu yapmış gibi eşleştir (efektlerle).
+  void _forceMatch(int a, int b) {
+    _freeBefore = board.freeSlots().toSet();
+    game.selected = null;
+    game.tap(a);
+    final r = game.tap(b);
+    if (r is Matched) _onMatch(a, b);
+    _updateLiftTargets();
+  }
+
+  /// Yıldırım: çözüm yolundaki ilk çifte gökten şimşek düşer.
+  bool powerLightning() {
+    if (_won || shuffleT >= 0) return false;
+    final m = game.hint(maxNodes: 30000);
+    if (m == null) return false;
+    _clearHint();
+    for (final i in [m.$1, m.$2]) {
+      final target = slotRect(i).center;
+      final pts = <Offset>[Offset(target.dx + (_rnd.nextDouble() - 0.5) * kW * 2, camera.top - kH)];
+      const segs = 9;
+      for (var k = 1; k < segs; k++) {
+        final t = k / segs;
+        final base = Offset.lerp(pts.first, target, t)!;
+        pts.add(base + Offset((_rnd.nextDouble() - 0.5) * kW * 0.9, 0));
+      }
+      pts.add(target);
+      bolts.add(Bolt(pts));
+      rings.add(Ring(target, const Color(0xFFFFF59D)));
+    }
+    shakeAmp = 10;
+    HapticFeedback.heavyImpact();
+    Sfx.instance.blocked();
+    Future<void>.delayed(const Duration(milliseconds: 170), () {
+      if (board.present[m.$1] && board.present[m.$2]) _forceMatch(m.$1, m.$2);
+    });
+    _kick();
+    return true;
+  }
+
+  /// Fener: o an eşleşebilen her çift kendi renginde parlar.
+  bool powerLantern() {
+    final moves = board.availableMoves();
+    if (moves.isEmpty) return false;
+    const colors = [
+      Color(0xFFFF6B6B), Color(0xFFFFD93D), Color(0xFF6BCB77), Color(0xFF4D96FF),
+      Color(0xFFC77DFF), Color(0xFFFF9F45), Color(0xFF2EC4B6), Color(0xFFF15BB5),
+    ];
+    lantern.clear();
+    var k = 0;
+    for (final (a, b) in moves) {
+      if (lantern.containsKey(a) || lantern.containsKey(b)) continue;
+      final col = colors[k++ % colors.length];
+      lantern[a] = col;
+      lantern[b] = col;
+      vis[a].pop = popDur + k * 0.04;
+      vis[b].pop = popDur + k * 0.04;
+    }
+    lanternUntil = time + 8;
+    Sfx.instance.hint();
+    _kick();
+    return true;
+  }
+
+  /// Kum Saati: süre 30 sn durur.
+  bool powerHourglass() {
+    freezeUntil = math.max(time, freezeUntil) + 30;
+    final c = camera.center;
+    for (var k = 0; k < 40; k++) {
+      final a = _rnd.nextDouble() * math.pi * 2;
+      particles.add(Particle(c, Offset(math.cos(a), math.sin(a)) * (300 + _rnd.nextDouble() * 500), 1.2,
+          5 + _rnd.nextDouble() * 5, const Color(0xFF8FE3FF), 1, spin: 4));
+    }
+    rings.add(Ring(c, const Color(0xFF8FE3FF)));
+    Sfx.instance.hint();
+    _kick();
+    return true;
+  }
+
+  /// Ejder Nefesi: çözüm yolundaki 3 çift ateş dalgasıyla sırayla yanar.
+  bool powerDragon() {
+    if (_won || shuffleT >= 0) return false;
+    // Çözümü kopya tahtada ilerletip sıradaki 3 hamleyi al.
+    final first = game.hint(maxNodes: 30000);
+    if (first == null) return false;
+    final sim = Game.fromBoard(game, board.copy());
+    final moves = <(int, int)>[];
+    for (var k = 0; k < 3; k++) {
+      final m = sim.hint(maxNodes: 30000);
+      if (m == null) break;
+      moves.add(m);
+      sim.tap(m.$1);
+      sim.tap(m.$2);
+    }
+    _clearHint();
+    // Soldan sağa süpüren ateş dalgası
+    final c = camera;
+    for (var k = 0; k < 120; k++) {
+      final y = c.top + _rnd.nextDouble() * c.height;
+      particles.add(Particle(Offset(c.left - 40, y), Offset(1400 + _rnd.nextDouble() * 900, (_rnd.nextDouble() - 0.5) * 200),
+          0.5 + _rnd.nextDouble() * 0.5, 10 + _rnd.nextDouble() * 16,
+          [const Color(0xFFFF7043), const Color(0xFFFFB74D), const Color(0xFFFFE082), const Color(0xFFE53935)][k % 4], 0));
+    }
+    shakeAmp = 14;
+    HapticFeedback.heavyImpact();
+    for (var k = 0; k < moves.length; k++) {
+      _dragonQueue.add((time + 0.35 + k * 0.32, moves[k].$1, moves[k].$2));
+    }
+    Sfx.instance.shuffle();
+    _kick();
+    return true;
+  }
+
+  void _coinShower(Offset at) {
+    for (var k = 0; k < 22; k++) {
+      final a = -math.pi / 2 + (_rnd.nextDouble() - 0.5) * 2.2;
+      particles.add(Particle(at, Offset(math.cos(a), math.sin(a)) * (500 + _rnd.nextDouble() * 600), 0.9 + _rnd.nextDouble() * 0.4,
+          10 + _rnd.nextDouble() * 6, k.isEven ? const Color(0xFFFFD54F) : const Color(0xFFFFB300), 2,
+          spin: (_rnd.nextDouble() - 0.5) * 14));
+    }
+    rings.add(Ring(at, const Color(0xFFFFE082)));
+  }
+
+  void _giftBurst(Offset at) {
+    const cols = [Color(0xFFE53935), Color(0xFFFFD54F), Color(0xFF66BB6A), Color(0xFF42A5F5), Color(0xFFAB47BC)];
+    for (var k = 0; k < 40; k++) {
+      final a = _rnd.nextDouble() * math.pi * 2;
+      particles.add(Particle(at, Offset(math.cos(a), math.sin(a) - 0.4) * (400 + _rnd.nextDouble() * 700), 1.0 + _rnd.nextDouble() * 0.6,
+          8 + _rnd.nextDouble() * 8, cols[k % cols.length], 2, spin: (_rnd.nextDouble() - 0.5) * 12));
+    }
+    rings.add(Ring(at, const Color(0xFFFF8A80)));
+    rings.add(Ring(at, const Color(0xFFFFFFFF)));
+  }
+
+  void _fireBurst(Offset at) {
+    for (var k = 0; k < 26; k++) {
+      final a = _rnd.nextDouble() * math.pi * 2;
+      particles.add(Particle(at, Offset(math.cos(a), math.sin(a) - 0.6) * (300 + _rnd.nextDouble() * 600),
+          0.5 + _rnd.nextDouble() * 0.4, 8 + _rnd.nextDouble() * 8,
+          [const Color(0xFFFF7043), const Color(0xFFFFB74D), const Color(0xFFFFE082)][k % 3], 0));
+    }
+  }
+
+  // ---- Zaman ---------------------------------------------------------------
+
+  void _kick() {
+    requestTick?.call();
+    notifyListeners();
+  }
+
+  bool get isAnimating {
+    if (_camT < 1 || shuffleT >= 0 || shakeAmp > 0.05 || _fireworks.isNotEmpty) return true;
+    if (sparks.isNotEmpty || shells.isNotEmpty || flashes.isNotEmpty) return true;
+    if (_resetting) return true;
+    if (_yawVel != 0 || _pitchVel != 0 || _yawHome) return true;
+    if ((pitch - (mode3d ? _pitchUser : 0)).abs() > 0.001) return true;
+    if (!mode3d && yaw.abs() > 0.002) return true;
+    if (bolts.isNotEmpty || _dragonQueue.isNotEmpty || time < lanternUntil || timeFrozen) return true;
+    if (tutorialPair != null) return true;
+    if ((parallax - _parallaxTarget).distance > 0.002) return true;
+    if (flyers.isNotEmpty || particles.isNotEmpty || rings.isNotEmpty || texts.isNotEmpty) {
+      return true;
+    }
+    for (final v in vis) {
+      if (v.appear < 1 || v.shake > 0 || v.flash > 0 || v.hint || v.pop > 0 || v.glint >= 0 || v.reveal < 1 ||
+          (v.lift - v.liftTarget).abs() > 0.001) {
+        return true;
+      }
+    }
+    return game.selected != null; // seçim parıltısı nabız atar
+  }
+
+  /// Her karede çağrılır. dt saniye.
+  void tick(double dt) {
+    dt = dt.clamp(0.0, 0.05);
+    time += dt;
+
+    // Dağıtım
+    for (final v in vis) {
+      if (v.appear < 1) {
+        if (v.appearDelay > 0) {
+          v.appearDelay -= dt;
+        } else {
+          v.appear = math.min(1, v.appear + dt / 0.62);
+        }
+      }
+      final k = 1 - math.exp(-dt * 22);
+      v.lift += (v.liftTarget - v.lift) * k;
+      if (v.shake > 0) v.shake = math.max(0, v.shake - dt);
+      if (v.flash > 0) v.flash = math.max(0, v.flash - dt);
+      if (v.pop > 0) v.pop = math.max(0, v.pop - dt);
+      if (v.reveal < 1) v.reveal = math.min(1, v.reveal + dt / 0.5);
+      if (v.glint >= 0) {
+        if (v.glintDelay > 0) {
+          v.glintDelay -= dt;
+        } else {
+          v.glint += dt / 0.55;
+          if (v.glint >= 1) v.glint = -1;
+        }
+      }
+    }
+    for (final b in bolts) {
+      b.t += dt / 0.45;
+    }
+    bolts.removeWhere((b) => b.t >= 1);
+    while (_dragonQueue.isNotEmpty && time >= _dragonQueue.first.$1) {
+      final (_, a, b) = _dragonQueue.removeAt(0);
+      if (board.present[a] && board.present[b]) {
+        _fireBurst(slotRect(a).center);
+        _fireBurst(slotRect(b).center);
+        _forceMatch(a, b);
+      }
+    }
+    if (lantern.isNotEmpty && time >= lanternUntil) lantern.clear();
+    // Yakınlaştırmayı sıfırlama ve 3B açı geçişi
+    if (_resetting) {
+      final k = 1 - math.exp(-dt * 10);
+      userZoom += (1 - userZoom) * k;
+      userPan = userPan * (1 - k);
+      if (userZoom < 1.002 && userPan.distance < 0.5) {
+        userZoom = 1;
+        userPan = Offset.zero;
+        _resetting = false;
+      }
+    }
+    // 3B kamera: atalet, eğim geçişi, açı sıfırlama
+    if (_yawVel.abs() > 0.001 || _pitchVel.abs() > 0.001) {
+      yaw += _yawVel * dt;
+      _pitchUser = (_pitchUser + _pitchVel * dt).clamp(0.25, 1.15);
+      final damp = math.exp(-dt * 3.5);
+      _yawVel *= damp;
+      _pitchVel *= damp;
+    } else {
+      _yawVel = 0;
+      _pitchVel = 0;
+    }
+    final kt = 1 - math.exp(-dt * 6);
+    final pt = mode3d ? _pitchUser : 0.0;
+    pitch += (pt - pitch) * kt;
+    if (!mode3d || _yawHome) {
+      // En kısa yoldan ön cepheye dön
+      final target = (yaw / (2 * math.pi)).roundToDouble() * 2 * math.pi;
+      yaw += (target - yaw) * kt;
+      if ((target - yaw).abs() < 0.002) {
+        yaw = target;
+        _yawHome = false;
+      }
+    }
+    // Paralaks ve sarsıntı
+    parallax += (_parallaxTarget - parallax) * (1 - math.exp(-dt * 6));
+    shakeAmp *= math.exp(-dt * 9);
+    if (shakeAmp < 0.05) shakeAmp = 0;
+    // Havai fişekler
+    while (_fireworks.isNotEmpty && time >= _fireworks.first.$1) {
+      final (_, at) = _fireworks.removeAt(0);
+      _launch(at);
+    }
+    _tickFireworks(dt);
+    while (_dealSounds.isNotEmpty && time - _dealStart >= _dealSounds.first) {
+      _dealSounds.removeAt(0);
+      Sfx.instance.deal(pan: _rnd.nextDouble() * 1.2 - 0.6);
+    }
+
+    // Kamera
+    if (_camT < 1) {
+      _camT = math.min(1, _camT + dt / 0.45);
+      final e = Curves.easeInOutCubic.transform(_camT);
+      camera = Rect.lerp(_camFrom, _camTo, e)!;
+    }
+
+    // Karıştırma: 0..0.4 topla, 0.4'te yüzleri değiştir, 0.4..1 dağıt
+    if (shuffleT >= 0) {
+      final before = shuffleT;
+      shuffleT += dt / 0.9;
+      if (before < 0.42 && shuffleT >= 0.42 && _pendingFaces != null) {
+        shownFaces = _pendingFaces!;
+        _pendingFaces = null;
+      }
+      if (shuffleT >= 1) shuffleT = -1;
+    }
+
+    // Uçan taşlar
+    for (final f in flyers) {
+      f.t += dt;
+      if (f.returning) {
+        if (f.t >= f.duration) {
+          vis[f.slot]
+            ..hidden = false
+            ..pop = popDur;
+        }
+        continue;
+      }
+      if (!f.burst && f.t >= 0.21) {
+        f.burst = true;
+        if (f.side < 0) _impact(f.meet);
+      }
+      // Uçuş izi: altın kıvılcımlar
+      if (f.t > 0.06 && f.t < 0.21) {
+        final st = flyerState(f);
+        final c = st.$1 + const Offset(kW / 2, kH / 2);
+        for (var k = 0; k < 2; k++) {
+          particles.add(Particle(
+            c + Offset((_rnd.nextDouble() - 0.5) * kW * 0.6, (_rnd.nextDouble() - 0.5) * kH * 0.6),
+            Offset((_rnd.nextDouble() - 0.5) * 120, (_rnd.nextDouble() - 0.5) * 120 - 60),
+            0.3 + _rnd.nextDouble() * 0.25,
+            3 + _rnd.nextDouble() * 4,
+            _sparkColors[_rnd.nextInt(_sparkColors.length)],
+            0,
+          ));
+        }
+      }
+    }
+    flyers.removeWhere((f) => f.t >= f.duration);
+
+    // Parçacıklar
+    for (final p in particles) {
+      p.life -= dt;
+      p.v = p.v * math.pow(0.12, dt).toDouble() + Offset(0, 900 * dt) * (p.shape == 2 ? 0.25 : 1);
+      p.p += p.v * dt;
+      p.angle += p.spin * dt;
+    }
+    particles.removeWhere((p) => p.life <= 0);
+    for (final r in rings) {
+      r.t += dt / 0.45;
+    }
+    rings.removeWhere((r) => r.t >= 1);
+    for (final t in texts) {
+      t.t += dt / 0.9;
+    }
+    texts.removeWhere((t) => t.t >= 1);
+
+    notifyListeners();
+  }
+
+  /// Uçan taşın o anki konumu, ölçeği ve saydamlığı.
+  (Offset, double, double) flyerState(Flyer f) {
+    final target = f.meet + Offset(f.side * (kW / 2 + 1), 0) - const Offset(kW / 2, kH / 2);
+    if (f.returning) {
+      final e = Curves.easeOutBack.transform((f.t / f.duration).clamp(0.0, 1.0));
+      final ctrl = Offset.lerp(target, f.from, 0.5)! + const Offset(0, -kH * 0.7);
+      return (_bezier(target, ctrl, f.from, e), 1.1 - 0.1 * e, math.min(1.0, f.t / 0.08));
+    }
+    final lifted = f.from + const Offset(-4, -12);
+    if (f.t < 0.06) {
+      final e = Curves.easeOutBack.transform(f.t / 0.06);
+      return (Offset.lerp(f.from, lifted, e)!, 1 + 0.06 * e, 1.0);
+    } else if (f.t < 0.21) {
+      final e = Curves.easeInCubic.transform((f.t - 0.06) / 0.15);
+      final ctrl = Offset.lerp(lifted, target, 0.5)! + const Offset(0, -kH * 0.6);
+      return (_bezier(lifted, ctrl, target, e), 1.06, 1.0);
+    }
+    final e = ((f.t - 0.21) / 0.13).clamp(0.0, 1.0);
+    return (target, 1.06 + 0.25 * Curves.easeOut.transform(e), 1 - Curves.easeIn.transform(e));
+  }
+
+  static Offset _bezier(Offset a, Offset b, Offset c, double t) {
+    final u = 1 - t;
+    return a * (u * u) + b * (2 * u * t) + c * (t * t);
+  }
+
+  static const _shellColors = [
+    (Color(0xFFFFD54F), Color(0xFFFFF3C4)), // altın
+    (Color(0xFFFF6B6B), Color(0xFFFFC2B8)), // kırmızı
+    (Color(0xFF7FD3FF), Color(0xFFE3F6FF)), // gök mavisi
+    (Color(0xFF9BF0D4), Color(0xFFE6FFF6)), // yeşim
+    (Color(0xFFD9A8FF), Color(0xFFF3E6FF)), // menekşe
+  ];
+
+  /// Hedef noktaya doğru aşağıdan bir fişek fırlat.
+  void _launch(Offset target) {
+    final c = camera;
+    final start = Offset(target.dx + (_rnd.nextDouble() - 0.5) * c.width * 0.15, c.bottom + kH * 0.3);
+    const g = 600.0;
+    final h = (start.dy - target.dy).abs();
+    final vy = -math.sqrt(2 * g * h); // tam hedefte durur
+    final (c1, c2) = _shellColors[_rnd.nextInt(_shellColors.length)];
+    shells.add(Shell(start, Offset((target.dx - start.dx) * 0.6, vy), _rnd.nextInt(4), c1, c2));
+    Sfx.instance.launch();
+  }
+
+  void _tickFireworks(double dt) {
+    for (final s in shells) {
+      s.trail.insert(0, s.p);
+      if (s.trail.length > 10) s.trail.removeLast();
+      s.v += Offset(0, 600 * dt);
+      s.p += s.v * dt;
+      // Fırlatma izinden dökülen kıvılcımlar
+      if (_rnd.nextDouble() < 0.7) {
+        sparks.add(Spark(s.p, Offset((_rnd.nextDouble() - 0.5) * 60, 40 + _rnd.nextDouble() * 60), 0.35, 3,
+            const Color(0xFFFFE0A0), drag: 2.5, gravity: 200, trailLen: 2));
+      }
+    }
+    final ready = shells.where((s) => s.v.dy >= -40).toList();
+    for (final s in ready) {
+      shells.remove(s);
+      _explode(s);
+    }
+    for (final k in sparks) {
+      k.trail.insert(0, k.p);
+      if (k.trail.length > k.trailLen) k.trail.removeLast();
+      k.v = k.v * math.exp(-k.drag * dt) + Offset(0, k.gravity * dt);
+      k.p += k.v * dt;
+      k.life -= dt;
+    }
+    sparks.removeWhere((k) => k.life <= 0);
+    for (final f in flashes) {
+      f.t += dt / 0.55;
+    }
+    flashes.removeWhere((f) => f.t >= 1);
+  }
+
+  void _explode(Shell s) {
+    final at = s.p;
+    flashes.add(Flash(at, s.color2));
+    shakeAmp = math.max(shakeAmp, 5);
+    final pan = ((at.dx - camera.left) / camera.width) * 1.6 - 0.8;
+    Sfx.instance.boom(pan: pan);
+    switch (s.kind) {
+      case 1: // söğüt: uzun, sarkan altın kuyruklar
+        for (var k = 0; k < 70; k++) {
+          final a = _rnd.nextDouble() * math.pi * 2;
+          final sp = 380 + _rnd.nextDouble() * 220;
+          sparks.add(Spark(at, Offset(math.cos(a), math.sin(a)) * sp, 2.2 + _rnd.nextDouble() * 0.6, 4.5,
+              const Color(0xFFFFC94A), drag: 1.1, gravity: 330, trailLen: 14));
+        }
+      case 2: // halka
+        const n = 56;
+        final tilt = _rnd.nextDouble() * math.pi;
+        for (var k = 0; k < n; k++) {
+          final a = k / n * math.pi * 2;
+          final d = Offset(math.cos(a), math.sin(a) * 0.55);
+          final rot = Offset(d.dx * math.cos(tilt) - d.dy * math.sin(tilt), d.dx * math.sin(tilt) + d.dy * math.cos(tilt));
+          sparks.add(Spark(at, rot * 900, 1.3, 5, k.isEven ? s.color : s.color2, drag: 1.9, gravity: 200, trailLen: 8));
+        }
+      default: // küre ve çıtırtılı
+        final n = s.kind == 3 ? 70 : 90;
+        for (var k = 0; k < n; k++) {
+          final a = _rnd.nextDouble() * math.pi * 2;
+          // Küre izdüşümü: hızlar merkeze doğru yoğunlaşır
+          final sp = 950 * math.sqrt(1 - math.pow(_rnd.nextDouble(), 2).toDouble());
+          sparks.add(Spark(at, Offset(math.cos(a), math.sin(a)) * sp, 1.3 + _rnd.nextDouble() * 0.5, 5,
+              k % 5 == 0 ? s.color2 : s.color,
+              drag: 1.8, gravity: 240, crackle: s.kind == 3, trailLen: 8));
+        }
+        // Ortada küçük ikinci çekirdek
+        for (var k = 0; k < 24; k++) {
+          final a = _rnd.nextDouble() * math.pi * 2;
+          sparks.add(Spark(at, Offset(math.cos(a), math.sin(a)) * 320, 0.9, 4, s.color2, drag: 2.2, gravity: 200, trailLen: 5));
+        }
+    }
+  }
+
+  static const _sparkColors = [
+    Color(0xFFFFE082), Color(0xFFFFFFFF), Color(0xFF80CBC4), Color(0xFFFFB74D),
+  ];
+
+  void _impact(Offset at) {
+    rings.add(Ring(at, const Color(0xFFFFF3C4)));
+    final n = 18 + math.min(combo, 6) * 4;
+    for (var k = 0; k < n; k++) {
+      final a = _rnd.nextDouble() * math.pi * 2;
+      final sp = 300 + _rnd.nextDouble() * 900;
+      particles.add(Particle(
+        at,
+        Offset(math.cos(a), math.sin(a)) * sp,
+        0.45 + _rnd.nextDouble() * 0.4,
+        4 + _rnd.nextDouble() * 7,
+        _sparkColors[_rnd.nextInt(_sparkColors.length)],
+        _rnd.nextInt(2),
+        spin: (_rnd.nextDouble() - 0.5) * 12,
+      ));
+    }
+  }
+
+  /// Geliştirme: kutlamayı doğrudan oynat.
+  void debugCelebrate() => _winBurst();
+
+  void _winBurst() {
+    final c = camera;
+    const colors = [
+      Color(0xFFFFD54F), Color(0xFFF48FB1), Color(0xFF80DEEA),
+      Color(0xFFA5D6A7), Color(0xFFFFFFFF), Color(0xFFFFAB91),
+    ];
+    for (var k = 0; k < 70; k++) {
+      particles.add(Particle(
+        Offset(c.left + _rnd.nextDouble() * c.width, c.top - _rnd.nextDouble() * c.height * 0.3),
+        Offset((_rnd.nextDouble() - 0.5) * 300, 100 + _rnd.nextDouble() * 300),
+        2.5 + _rnd.nextDouble() * 1.8,
+        8 + _rnd.nextDouble() * 10,
+        colors[_rnd.nextInt(colors.length)],
+        2,
+        spin: (_rnd.nextDouble() - 0.5) * 8,
+        angle: _rnd.nextDouble() * 6,
+      ));
+    }
+    for (var k = 0; k < 4; k++) {
+      rings.add(Ring(
+          Offset(c.left + c.width * (0.2 + 0.2 * k), c.center.dy), const Color(0xFFFFE082)));
+    }
+    for (var k = 0; k < 11; k++) {
+      _fireworks.add((time + 0.15 + k * 0.38 + _rnd.nextDouble() * 0.2,
+          Offset(c.left + c.width * (0.15 + 0.7 * _rnd.nextDouble()), c.top + c.height * (0.12 + 0.35 * _rnd.nextDouble()))));
+    }
+    _kick();
+  }
+}

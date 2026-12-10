@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Yeşim Mahjong
+GenericName=Mahjong Solitaire
+Comment=Zengin animasyonlu, ücretsiz Mahjong bulmacası
+Exec=yesim
+Icon=yesim
+Categories=Game;BoardGame;
+Keywords=mahjong;solitaire;taş;bulmaca;
+StartupWMClass=org.lifeos.yesim

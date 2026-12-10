@@ -1,0 +1,940 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+
+import 'package:material_ui/material_ui.dart' show Icons, IconData;
+
+import '../core/tile.dart';
+
+part 'tile_motifs.dart';
+
+/// Taş ölçüleri (tahta uzayı birimi).
+class TileMetrics {
+  final double w, h, depth;
+  const TileMetrics(this.w, this.h, this.depth);
+  double get radius => w * 0.13;
+}
+
+/// Taş seti paleti. Her set gövde ve sembol renklerini ayrı tanımlar.
+class TilePalette {
+  final String id, name;
+  final Color ivoryTop, ivoryMid, ivoryBottom, ivorySide, ivorySideDark, seam;
+  final Color jadeLight, jade, jadeDark;
+  final Color ink, inkSoft, red, redDark, green, greenDark, greenLight, blue, blueDark, gold, goldLight, amber;
+
+  /// Sembol kabartmasının ışık ve gölge renkleri.
+  final Color embossLight, embossShadow;
+
+  /// Yüz çerçevesi rengi (saydam = yok).
+  final Color frame;
+
+  /// Sembol alanı boşluğu (küçük = iri sembol).
+  final double inset;
+  final bool forceIndex;
+
+  /// Sembol modeli: 'klasik', 'bahce', 'deniz', 'gokyuzu'.
+  final String motif;
+
+  const TilePalette({
+    required this.id,
+    required this.name,
+    this.ivoryTop = const Color(0xFFFFFCF3),
+    this.ivoryMid = const Color(0xFFF7EEDB),
+    this.ivoryBottom = const Color(0xFFE9DCBF),
+    this.ivorySide = const Color(0xFFDCCBA6),
+    this.ivorySideDark = const Color(0xFFC2AE84),
+    this.seam = const Color(0xFFB08A45),
+    this.jadeLight = const Color(0xFF2E9A7E),
+    this.jade = const Color(0xFF1C7560),
+    this.jadeDark = const Color(0xFF0B4234),
+    this.ink = const Color(0xFF16233A),
+    this.inkSoft = const Color(0xFF34435C),
+    this.red = const Color(0xFFB3362C),
+    this.redDark = const Color(0xFF7A1E16),
+    this.green = const Color(0xFF1F7A5A),
+    this.greenDark = const Color(0xFF0F4A36),
+    this.greenLight = const Color(0xFF52A882),
+    this.blue = const Color(0xFF2B4C8C),
+    this.blueDark = const Color(0xFF172C57),
+    this.gold = const Color(0xFFD4A03A),
+    this.goldLight = const Color(0xFFFFD98A),
+    this.amber = const Color(0xFFFFA726),
+    this.embossLight = const Color(0xCCFFFFFF),
+    this.embossShadow = const Color(0x553A2A10),
+    this.frame = const Color(0x40B08A45),
+    this.inset = 0.11,
+    this.forceIndex = false,
+    this.motif = 'klasik',
+  });
+
+  static const klasik = TilePalette(id: 'klasik', name: 'Yeşim Klasik');
+
+  static const botanik = TilePalette(
+    id: 'botanik',
+    name: 'Botanik',
+    ivoryTop: Color(0xFFFBFCF0),
+    ivoryMid: Color(0xFFEFF3DC),
+    ivoryBottom: Color(0xFFDDE5C0),
+    ivorySide: Color(0xFFCFD9AE),
+    ivorySideDark: Color(0xFFADBB88),
+    seam: Color(0xFF8D6E3F),
+    jadeLight: Color(0xFF5D8C3A),
+    jade: Color(0xFF3F6B25),
+    jadeDark: Color(0xFF1E3A10),
+    ink: Color(0xFF2B3A1E),
+    inkSoft: Color(0xFF4A5A36),
+    red: Color(0xFFB23A63),
+    redDark: Color(0xFF7A1F42),
+    blue: Color(0xFF2C7A86),
+    blueDark: Color(0xFF15505A),
+    green: Color(0xFF3E8E2F),
+    greenDark: Color(0xFF225A17),
+    greenLight: Color(0xFF7CC35E),
+    frame: Color(0x507A8C4A),
+  );
+
+  static const gece = TilePalette(
+    id: 'gece',
+    name: 'Gece Taşları',
+    ivoryTop: Color(0xFF2C3557),
+    ivoryMid: Color(0xFF222A48),
+    ivoryBottom: Color(0xFF181F38),
+    ivorySide: Color(0xFF141A30),
+    ivorySideDark: Color(0xFF0D1222),
+    seam: Color(0xFFD4A84A),
+    jadeLight: Color(0xFFE8C16A),
+    jade: Color(0xFFB8862E),
+    jadeDark: Color(0xFF6E4A12),
+    ink: Color(0xFFF5E9D0),
+    inkSoft: Color(0xFFD9CBA8),
+    red: Color(0xFFFF8A65),
+    redDark: Color(0xFFD84315),
+    green: Color(0xFF81C784),
+    greenDark: Color(0xFF388E3C),
+    greenLight: Color(0xFFB9F6CA),
+    blue: Color(0xFF64B5F6),
+    blueDark: Color(0xFF1E88E5),
+    embossLight: Color(0x33FFFFFF),
+    embossShadow: Color(0x99000000),
+    frame: Color(0x70D4A84A),
+  );
+
+  static const kontrast = TilePalette(
+    id: 'kontrast',
+    name: 'Büyük Kontrast',
+    ivoryTop: Color(0xFFFFFFFF),
+    ivoryMid: Color(0xFFFDFBF6),
+    ivoryBottom: Color(0xFFF1ECE0),
+    ink: Color(0xFF000000),
+    inkSoft: Color(0xFF222222),
+    red: Color(0xFFD50000),
+    redDark: Color(0xFF8B0000),
+    green: Color(0xFF00873E),
+    greenDark: Color(0xFF004D23),
+    blue: Color(0xFF0039CB),
+    blueDark: Color(0xFF001F7A),
+    frame: Color(0x00000000),
+    inset: 0.06,
+    forceIndex: true,
+  );
+
+  static const altin = TilePalette(
+    id: 'altin',
+    name: 'Altın Seri',
+    seam: Color(0xFF8E6A1E),
+    jadeLight: Color(0xFFFFE08A),
+    jade: Color(0xFFD9A93A),
+    jadeDark: Color(0xFF8A6214),
+    frame: Color(0x90C9972E),
+  );
+
+  static const mercan = TilePalette(
+    id: 'mercan',
+    name: 'Mercan',
+    ivoryTop: Color(0xFFFFF8F2),
+    ivoryMid: Color(0xFFFCEDE3),
+    ivoryBottom: Color(0xFFF2DCCD),
+    ivorySide: Color(0xFFE8CDBB),
+    ivorySideDark: Color(0xFFCFAE97),
+    seam: Color(0xFFE07A5F),
+    jadeLight: Color(0xFF3FB6C6),
+    jade: Color(0xFF1E8C9C),
+    jadeDark: Color(0xFF0D4E58),
+    red: Color(0xFFE5654B),
+    redDark: Color(0xFFA63A25),
+    blue: Color(0xFF1E8C9C),
+    blueDark: Color(0xFF0D5560),
+    frame: Color(0x60E07A5F),
+  );
+
+  static const lavanta = TilePalette(
+    id: 'lavanta',
+    name: 'Lavanta',
+    ivoryTop: Color(0xFFFCFAFF),
+    ivoryMid: Color(0xFFF1ECFA),
+    ivoryBottom: Color(0xFFE3DAF2),
+    ivorySide: Color(0xFFD6CBEA),
+    ivorySideDark: Color(0xFFB7A8D4),
+    seam: Color(0xFF9C7CC9),
+    jadeLight: Color(0xFFB394E0),
+    jade: Color(0xFF8A67C2),
+    jadeDark: Color(0xFF4E3478),
+    ink: Color(0xFF3B2A5A),
+    inkSoft: Color(0xFF5E4A80),
+    red: Color(0xFFE0708C),
+    redDark: Color(0xFFA8435D),
+    green: Color(0xFF5BAA8A),
+    greenDark: Color(0xFF2F7058),
+    blue: Color(0xFF6F82D6),
+    blueDark: Color(0xFF3F4F9E),
+    frame: Color(0x609C7CC9),
+  );
+
+  static const obsidyen = TilePalette(
+    id: 'obsidyen',
+    name: 'Obsidyen',
+    ivoryTop: Color(0xFF2A2A2E),
+    ivoryMid: Color(0xFF1F1F23),
+    ivoryBottom: Color(0xFF151518),
+    ivorySide: Color(0xFF101012),
+    ivorySideDark: Color(0xFF08080A),
+    seam: Color(0xFFE2A93B),
+    jadeLight: Color(0xFFE0415B),
+    jade: Color(0xFFB0213A),
+    jadeDark: Color(0xFF5E0B1B),
+    ink: Color(0xFFFFE9B8),
+    inkSoft: Color(0xFFE2C98F),
+    red: Color(0xFFFF5A6E),
+    redDark: Color(0xFFC0213A),
+    green: Color(0xFF7CDFA0),
+    greenDark: Color(0xFF2E9A5E),
+    greenLight: Color(0xFFB9F6CA),
+    blue: Color(0xFF7FB8FF),
+    blueDark: Color(0xFF2F6FD0),
+    embossLight: Color(0x22FFFFFF),
+    embossShadow: Color(0xAA000000),
+    frame: Color(0x90E2A93B),
+  );
+
+  static const bahce = TilePalette(
+    id: 'bahce',
+    name: 'Bahçe',
+    motif: 'bahce',
+    ivoryTop: Color(0xFFFDFCF2),
+    ivoryMid: Color(0xFFF3F1DE),
+    ivoryBottom: Color(0xFFE3E2C2),
+    ivorySide: Color(0xFFD6D6AE),
+    ivorySideDark: Color(0xFFB5B78A),
+    seam: Color(0xFF9C7A3C),
+    jadeLight: Color(0xFF6FAE4A),
+    jade: Color(0xFF4A8A2E),
+    jadeDark: Color(0xFF244A14),
+    red: Color(0xFFC0435A),
+    redDark: Color(0xFF85243A),
+    blue: Color(0xFF6A5AA8),
+    blueDark: Color(0xFF3E3170),
+    green: Color(0xFF3E8E2F),
+    greenDark: Color(0xFF225A17),
+    greenLight: Color(0xFF8CCB6A),
+    frame: Color(0x5A6FAE4A),
+  );
+
+  static const deniz = TilePalette(
+    id: 'deniz',
+    name: 'Deniz',
+    motif: 'deniz',
+    ivoryTop: Color(0xFFF7FBFC),
+    ivoryMid: Color(0xFFE8F2F4),
+    ivoryBottom: Color(0xFFD3E4E8),
+    ivorySide: Color(0xFFC2D7DC),
+    ivorySideDark: Color(0xFF9DB9C0),
+    seam: Color(0xFFE07A5F),
+    jadeLight: Color(0xFF3FA7C6),
+    jade: Color(0xFF1E7896),
+    jadeDark: Color(0xFF0C3E52),
+    red: Color(0xFFE0674E),
+    redDark: Color(0xFF9E3624),
+    green: Color(0xFF1E8C8C),
+    greenDark: Color(0xFF0D5555),
+    greenLight: Color(0xFF6CC7C0),
+    blue: Color(0xFF2A62B0),
+    blueDark: Color(0xFF143A70),
+    frame: Color(0x5A3FA7C6),
+  );
+
+  static const gokyuzu = TilePalette(
+    id: 'gokyuzu',
+    name: 'Gökyüzü',
+    motif: 'gokyuzu',
+    ivoryTop: Color(0xFF2E3866),
+    ivoryMid: Color(0xFF242C55),
+    ivoryBottom: Color(0xFF1A2042),
+    ivorySide: Color(0xFF151A36),
+    ivorySideDark: Color(0xFF0C1024),
+    seam: Color(0xFFD4A84A),
+    jadeLight: Color(0xFF8C7BE0),
+    jade: Color(0xFF5E4DB0),
+    jadeDark: Color(0xFF2E2266),
+    ink: Color(0xFFF5E9D0),
+    inkSoft: Color(0xFFCFC2E8),
+    red: Color(0xFFFF8A80),
+    redDark: Color(0xFFC75050),
+    green: Color(0xFF7EE0C0),
+    greenDark: Color(0xFF3A9A7E),
+    greenLight: Color(0xFFB9F6E0),
+    blue: Color(0xFF8FB8FF),
+    blueDark: Color(0xFF4A72C8),
+    gold: Color(0xFFFFD06A),
+    goldLight: Color(0xFFFFE9A8),
+    embossLight: Color(0x22FFFFFF),
+    embossShadow: Color(0xAA000000),
+    frame: Color(0x70D4A84A),
+  );
+
+  static const ziyafet = TilePalette(
+    id: 'ziyafet',
+    name: 'Ziyafet',
+    motif: 'ziyafet',
+    ivoryTop: Color(0xFFFFFAF0),
+    ivoryMid: Color(0xFFFAEEDC),
+    ivoryBottom: Color(0xFFF0DCC0),
+    ivorySide: Color(0xFFE6CBA6),
+    ivorySideDark: Color(0xFFC9A57A),
+    seam: Color(0xFFB8862E),
+    jadeLight: Color(0xFFD9784A),
+    jade: Color(0xFFB0532C),
+    jadeDark: Color(0xFF6E2C14),
+    red: Color(0xFFC0392B),
+    redDark: Color(0xFF7E1F16),
+    green: Color(0xFF5A9A3A),
+    greenDark: Color(0xFF2F5E1C),
+    blue: Color(0xFF3A6EA8),
+    blueDark: Color(0xFF1E4470),
+    frame: Color(0x5AB0532C),
+  );
+
+  static const all = [klasik, bahce, deniz, gokyuzu, ziyafet, botanik, gece, kontrast, altin, mercan, lavanta, obsidyen];
+
+  static TilePalette byId(String id) => all.firstWhere((p) => p.id == id, orElse: () => klasik);
+}
+
+/// Çizim sırasında etkin palet (yüzler tek iş parçacığında pişirilir).
+TilePalette _p = TilePalette.klasik;
+
+/// Taş gövdesi ve yüz görselleri; çözünürlüğe göre önbelleğe alınır.
+class TileArt {
+  final TileMetrics m;
+  final double dpr;
+  final bool cornerIndex;
+  late final ui.Image body;
+  late final ui.Image shadow;
+
+  /// Taşın sırtı (açılışta dönmeden önce görünür).
+  late final ui.Image back;
+
+  /// Üst yüzden geçen çapraz ışık bandı.
+  late final ui.Image shine;
+  final Map<int, ui.Image> _faces = {};
+
+  final TilePalette palette;
+
+  TileArt(this.m, this.dpr, {this.cornerIndex = false, this.palette = TilePalette.klasik}) {
+    _p = palette;
+    body = _record(m.w + m.depth, m.h + m.depth, _paintBody);
+    shadow = _record(m.w + m.depth * 4, m.h + m.depth * 4, _paintShadow);
+    back = _record(m.w, m.h, _paintBack);
+    shine = _record(m.w * 0.6, m.h * 1.8, (c) {
+      final w = m.w * 0.6, h = m.h * 1.8;
+      // Yatay yumuşak bant; çizerken döndürülür.
+      const steps = 24;
+      for (var k = 0; k < steps; k++) {
+        final t = (k + 0.5) / steps;
+        final a = math.pow(math.sin(t * math.pi), 2.5) * 0.85;
+        c.drawRect(Rect.fromLTWH(w * k / steps, 0, w / steps + 0.5, h),
+            Paint()..color = Color.fromRGBO(255, 255, 240, a.toDouble()));
+      }
+    });
+  }
+
+  void _paintBack(Canvas c) {
+    final top = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, m.w, m.h), Radius.circular(m.radius));
+    c.drawRRect(top, Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(m.w, m.h), [_p.jadeLight, _p.jade, _p.jadeDark], [0, 0.5, 1]));
+    // Altın kakma: iç çerçeve ve ortada sekiz köşeli yıldız
+    final gold = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = m.w * 0.025
+      ..color = _p.goldLight.withValues(alpha: 0.85);
+    c.drawRRect(top.deflate(m.w * 0.1), gold);
+    final ctr = Offset(m.w / 2, m.h / 2);
+    final star = Path();
+    for (var k = 0; k < 16; k++) {
+      final a = k * math.pi / 8;
+      final r = k.isEven ? m.w * 0.3 : m.w * 0.17;
+      final p = ctr + Offset(math.cos(a), math.sin(a)) * r;
+      k == 0 ? star.moveTo(p.dx, p.dy) : star.lineTo(p.dx, p.dy);
+    }
+    star.close();
+    c.drawPath(star, gold);
+    c.drawCircle(ctr, m.w * 0.07, Paint()..color = _p.goldLight);
+    c.drawRRect(top.deflate(1.5), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = const Color(0x55FFFFFF));
+  }
+
+  ui.Image face(int f) => _faces[f] ??= _record(m.w, m.h, (c) {
+        _p = palette;
+        final r = Rect.fromLTWH(0, 0, m.w, m.h);
+        // Sembolü ayrı resme kaydet, sonra kabartma olarak üç kez bas.
+        final rec = ui.PictureRecorder();
+        paintFace(Canvas(rec), f, r, cornerIndex || palette.forceIndex);
+        final pic = rec.endRecording();
+        void tinted(Offset o, Color col) {
+          c.saveLayer(r.inflate(4), Paint()..colorFilter = ColorFilter.mode(col, BlendMode.srcIn));
+          c.translate(o.dx, o.dy);
+          c.drawPicture(pic);
+          c.restore();
+        }
+        _paintFrame(c, r);
+        tinted(Offset(m.w * 0.012, m.w * 0.018), palette.embossShadow);
+        tinted(Offset(-m.w * 0.009, -m.w * 0.009), palette.embossLight);
+        c.drawPicture(pic);
+        pic.dispose();
+      });
+
+  /// İnce altın kakma çerçeve ve köşe noktaları.
+  void _paintFrame(Canvas c, Rect r) {
+    if (palette.frame.a == 0) return;
+    final fr = RRect.fromRectAndRadius(r.deflate(m.w * 0.055), Radius.circular(m.radius * 0.7));
+    c.drawRRect(fr, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = m.w * 0.012
+      ..color = palette.frame);
+    final dot = Paint()..color = palette.frame;
+    for (final o in [fr.outerRect.topLeft, fr.outerRect.topRight, fr.outerRect.bottomLeft, fr.outerRect.bottomRight]) {
+      final dir = Offset(o.dx < r.center.dx ? 1 : -1, o.dy < r.center.dy ? 1 : -1);
+      c.drawCircle(o + dir * m.w * 0.045, m.w * 0.016, dot);
+    }
+  }
+
+  ui.Image _record(double w, double h, void Function(Canvas) paint) {
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    c.scale(dpr);
+    paint(c);
+    final pic = rec.endRecording();
+    final img = pic.toImageSync((w * dpr).ceil(), (h * dpr).ceil());
+    pic.dispose();
+    return img;
+  }
+
+  void dispose() {
+    body.dispose();
+    shadow.dispose();
+    back.dispose();
+    shine.dispose();
+    for (final i in _faces.values) {
+      i.dispose();
+    }
+  }
+
+  /// Gövde: yeşim taban, altın derz, fildişi yan yüz, bombeli üst yüz.
+  void _paintBody(Canvas c) {
+    final r = Radius.circular(m.radius);
+    final d = m.depth;
+    final top = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, m.w, m.h), r);
+
+    // Kalınlık: alttan üste katmanlar.
+    const steps = 16;
+    for (var k = steps; k >= 1; k--) {
+      final t = k / steps; // 1 = en alt
+      final Color col;
+      if (t > 0.5) {
+        col = Color.lerp(_p.jade, _p.jadeDark, (t - 0.5) / 0.5)!;
+      } else if (t > 0.42) {
+        col = _p.seam;
+      } else {
+        col = Color.lerp(_p.ivorySide, _p.ivorySideDark, t / 0.42)!;
+      }
+      c.drawRRect(top.shift(Offset(d * t, d * t)), Paint()..color = col);
+    }
+    // Yeşim tabanın parlak kenarı
+    c.drawRRect(
+        top.shift(Offset(d * 0.56, d * 0.56)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = _p.jadeLight.withValues(alpha: 0.7));
+    c.drawRRect(
+        top.shift(Offset(d, d)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = const Color(0x55000000));
+
+    // Üst yüz: sol-üstten ışık alan fildişi
+    c.drawRRect(
+        top,
+        Paint()
+          ..shader = ui.Gradient.linear(Offset.zero, Offset(m.w * 0.6, m.h),
+              [_p.ivoryTop, _p.ivoryMid, _p.ivoryBottom], [0, 0.55, 1]));
+    c.drawRRect(
+        top,
+        Paint()
+          ..shader = ui.Gradient.radial(Offset(m.w * 0.28, m.h * 0.2), m.w * 0.75,
+              [const Color(0x66FFFFFF), const Color(0x00FFFFFF)]));
+    // Doku: çok soluk benekler ve ince damarlar (deterministik)
+    final rnd = math.Random(11);
+    final speck = Paint();
+    for (var k = 0; k < 90; k++) {
+      final pt = Offset(m.w * (0.06 + rnd.nextDouble() * 0.88), m.h * (0.05 + rnd.nextDouble() * 0.9));
+      speck.color = (rnd.nextBool() ? const Color(0xFF8A6A30) : const Color(0xFFFFFFFF))
+          .withValues(alpha: 0.05 + rnd.nextDouble() * 0.06);
+      c.drawCircle(pt, 0.3 + rnd.nextDouble() * 0.9, speck);
+    }
+    final grain = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.5;
+    for (var k = 0; k < 7; k++) {
+      final y0 = m.h * rnd.nextDouble();
+      grain.color = const Color(0xFF8A6A30).withValues(alpha: 0.035);
+      c.drawPath(
+          Path()
+            ..moveTo(m.w * 0.05, y0)
+            ..cubicTo(m.w * 0.35, y0 + (rnd.nextDouble() - 0.5) * 14, m.w * 0.65,
+                y0 + (rnd.nextDouble() - 0.5) * 14, m.w * 0.95, y0 + (rnd.nextDouble() - 0.5) * 8),
+          grain);
+    }
+    // Pah: sol-üst açık, sağ-alt koyu
+    c.drawRRect(
+        top.deflate(1.5),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2
+          ..shader = ui.Gradient.linear(Offset.zero, Offset(m.w, m.h), [
+            const Color(0xEEFFFFFF),
+            const Color(0x00FFFFFF),
+            const Color(0x33806040),
+          ], [0, 0.5, 1]));
+    c.drawRRect(
+        top,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9
+          ..color = _p.ivorySideDark.withValues(alpha: 0.9));
+  }
+
+  void _paintShadow(Canvas c) {
+    final d = m.depth;
+    final rect = Rect.fromLTWH(d * 2, d * 2, m.w + d * 0.8, m.h + d * 0.8);
+    c.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(m.radius * 1.4)),
+        Paint()
+          ..color = const Color(0x80000000)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, d * 0.8));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Yüz çizimleri: özgün, vektörel.
+
+void paintFace(Canvas c, int f, Rect r, bool corner) {
+  final inner = r.deflate(r.width * _p.inset);
+  if (_paintMotifFace(c, f, inner)) {
+    if (corner) _cornerIndex(c, r, f);
+    return;
+  }
+  final rank = TileFace.rankOf(f);
+  switch (TileFace.suitOf(f)) {
+    case Suit.dots:
+      _dots(c, inner, rank);
+    case Suit.bamboo:
+      _bamboo(c, inner, rank);
+    case Suit.characters:
+      _numeral(c, inner, rank);
+    case Suit.wind:
+      _wind(c, inner, rank);
+    case Suit.dragon:
+      _dragon(c, inner, rank);
+    case Suit.flower:
+      _flower(c, inner, rank);
+    case Suit.season:
+      _season(c, inner, rank);
+  }
+  if (corner) _cornerIndex(c, r, f);
+}
+
+const _pips = <int, List<Offset>>{
+  1: [Offset(.5, .5)],
+  2: [Offset(.5, .24), Offset(.5, .76)],
+  3: [Offset(.22, .2), Offset(.5, .5), Offset(.78, .8)],
+  4: [Offset(.27, .25), Offset(.73, .25), Offset(.27, .75), Offset(.73, .75)],
+  5: [Offset(.25, .2), Offset(.75, .2), Offset(.5, .5), Offset(.25, .8), Offset(.75, .8)],
+  6: [Offset(.28, .18), Offset(.72, .18), Offset(.28, .5), Offset(.72, .5), Offset(.28, .82), Offset(.72, .82)],
+  7: [Offset(.2, .13), Offset(.5, .23), Offset(.8, .33), Offset(.28, .62), Offset(.72, .62), Offset(.28, .87), Offset(.72, .87)],
+  8: [Offset(.28, .13), Offset(.72, .13), Offset(.28, .38), Offset(.72, .38), Offset(.28, .62), Offset(.72, .62), Offset(.28, .87), Offset(.72, .87)],
+  9: [Offset(.2, .17), Offset(.5, .17), Offset(.8, .17), Offset(.2, .5), Offset(.5, .5), Offset(.8, .5), Offset(.2, .83), Offset(.5, .83), Offset(.8, .83)],
+};
+
+Offset _at(Rect r, Offset p) => Offset(r.left + r.width * p.dx, r.top + r.height * p.dy);
+
+/// Sırlı seramik boncuk.
+void _bead(Canvas c, Offset p, double rad, Color col, Color dark) {
+  c.drawCircle(p + Offset(rad * 0.08, rad * 0.12), rad, Paint()..color = const Color(0x30000000));
+  c.drawCircle(
+      p,
+      rad,
+      Paint()
+        ..shader = ui.Gradient.radial(p - Offset(rad * 0.35, rad * 0.35), rad * 1.4,
+            [Color.lerp(col, const Color(0xFFFFFFFF), 0.25)!, col, dark], [0, 0.55, 1]));
+  c.drawCircle(p, rad * 0.58, Paint()..color = _p.ivoryTop);
+  c.drawCircle(
+      p,
+      rad * 0.42,
+      Paint()
+        ..shader = ui.Gradient.radial(p - Offset(rad * 0.15, rad * 0.15), rad * 0.5,
+            [Color.lerp(col, const Color(0xFFFFFFFF), 0.2)!, dark]));
+  c.drawCircle(p - Offset(rad * 0.45, rad * 0.45), rad * 0.16, Paint()..color = const Color(0xCCFFFFFF));
+}
+
+void _dots(Canvas c, Rect r, int n) {
+  final pts = _pips[n]!;
+  if (n == 1) {
+    final p = r.center;
+    final rad = r.width * 0.42;
+    for (var k = 0; k < 12; k++) {
+      final a = k * math.pi / 6;
+      c.drawCircle(p + Offset(math.cos(a), math.sin(a)) * rad * 0.98, rad * 0.11,
+          Paint()..color = k.isEven ? _p.green : _p.gold);
+    }
+    _bead(c, p, rad * 0.8, _p.red, _p.redDark);
+    return;
+  }
+  final rad = r.width * (n <= 4 ? 0.18 : (n <= 6 ? 0.155 : 0.13));
+  final b = (_p.blue, _p.blueDark), g = (_p.green, _p.greenDark), rd = (_p.red, _p.redDark);
+  // Her sayının sabit, dengeli renk düzeni (rastgele karışım yok).
+  final scheme = switch (n) {
+    2 => [b, g],
+    3 => [b, rd, g],
+    4 => [b, g, g, b],
+    5 => [b, g, rd, g, b],
+    6 => [g, g, rd, rd, rd, rd],
+    7 => [g, g, g, rd, rd, rd, rd],
+    8 => [b, b, b, b, b, b, b, b],
+    _ => [b, b, b, rd, rd, rd, g, g, g],
+  };
+  for (var i = 0; i < pts.length; i++) {
+    final (col, dark) = scheme[i];
+    _bead(c, _at(r, pts[i]), rad, col, dark);
+  }
+}
+
+void _stick(Canvas c, Offset p, double wid, double len, Color col, Color dark) {
+  final rect = Rect.fromCenter(center: p, width: wid, height: len);
+  final rr = RRect.fromRectAndRadius(rect, Radius.circular(wid * 0.45));
+  c.drawRRect(rr.shift(Offset(wid * 0.1, wid * 0.12)), Paint()..color = const Color(0x30000000));
+  c.drawRRect(
+      rr,
+      Paint()
+        ..shader = ui.Gradient.linear(rect.centerLeft, rect.centerRight,
+            [dark, Color.lerp(col, const Color(0xFFFFFFFF), 0.3)!, col, dark], [0, 0.3, 0.65, 1]));
+  // boğumlar
+  final node = Paint()
+    ..color = dark
+    ..strokeWidth = wid * 0.22
+    ..strokeCap = StrokeCap.round;
+  for (final t in [-0.18, 0.18]) {
+    final y = p.dy + len * t;
+    c.drawLine(Offset(rect.left + wid * 0.12, y), Offset(rect.right - wid * 0.12, y), node);
+  }
+  c.drawLine(Offset(rect.left + wid * 0.3, rect.top + wid * 0.5), Offset(rect.left + wid * 0.3, rect.bottom - wid * 0.5),
+      Paint()
+        ..color = const Color(0x66FFFFFF)
+        ..strokeWidth = wid * 0.12
+        ..strokeCap = StrokeCap.round);
+}
+
+void _bamboo(Canvas c, Rect r, int n) {
+  if (n == 1) {
+    // Yeşim kuşu yerine özgün motif: üç yapraklı bambu filizi ve kırmızı tomurcuk
+    _stick(c, Offset(r.center.dx, r.center.dy + r.height * 0.12), r.width * 0.16, r.height * 0.72, _p.green, _p.greenDark);
+    for (final (sg, ang, len) in [(-1.0, -0.6, 0.55), (1.0, 0.5, 0.6), (-1.0, -1.1, 0.42)]) {
+      c.save();
+      c.translate(r.center.dx, r.top + r.height * 0.3);
+      c.rotate(ang);
+      final l = r.width * len;
+      final leaf = Path()
+        ..moveTo(0, 0)
+        ..quadraticBezierTo(sg * l * 0.2, -l * 0.35, 0, -l)
+        ..quadraticBezierTo(-sg * l * 0.2, -l * 0.35, 0, 0);
+      c.drawPath(
+          leaf,
+          Paint()
+            ..shader = ui.Gradient.linear(Offset.zero, Offset(0, -l), [_p.greenDark, _p.greenLight]));
+      c.restore();
+    }
+    _bead(c, Offset(r.center.dx, r.top + r.height * 0.12), r.width * 0.12, _p.red, _p.redDark);
+    return;
+  }
+  final pts = _pips[n]!;
+  final len = r.height * (n <= 3 ? 0.42 : (n <= 6 ? 0.3 : 0.23));
+  final wid = r.width * 0.18;
+  for (var i = 0; i < pts.length; i++) {
+    final mid = n >= 5 && n.isOdd && i == pts.length ~/ 2;
+    _stick(c, _at(r, pts[i]), wid, len, mid ? _p.red : _p.green, mid ? _p.redDark : _p.greenDark);
+  }
+}
+
+TextStyle _serif(double size, Color col, {double weight = 800}) => TextStyle(
+      fontFamily: 'Fraunces',
+      fontSize: size,
+      color: col,
+      height: 1.0,
+      fontVariations: [ui.FontVariation('wght', weight), const ui.FontVariation('SOFT', 100), const ui.FontVariation('opsz', 72)],
+    );
+
+void _text(Canvas c, String s, Offset center, TextStyle style) {
+  final tp = TextPainter(text: TextSpan(text: s, style: style), textDirection: TextDirection.ltr)..layout();
+  tp.paint(c, center - Offset(tp.width / 2, tp.height / 2));
+}
+
+/// Kabartma yazı: altta açık gölge, üstte mürekkep.
+void _embossed(Canvas c, String s, Offset center, double size, Color col) {
+  _text(c, s, center + Offset(size * 0.02, size * 0.035), _serif(size, const Color(0x66FFFFFF)));
+  _text(c, s, center, _serif(size, col));
+}
+
+void _numeral(Canvas c, Rect r, int n) {
+  _embossed(c, '$n', Offset(r.center.dx, r.top + r.height * 0.36), r.height * 0.56, _p.ink);
+  // Lal mühür: elmas içinde altın nokta
+  final seal = Rect.fromCenter(center: Offset(r.center.dx, r.bottom - r.height * 0.15), width: r.width * 0.56, height: r.height * 0.2);
+  final path = Path()
+    ..moveTo(seal.center.dx, seal.top)
+    ..quadraticBezierTo(seal.right - seal.width * 0.15, seal.top + seal.height * 0.15, seal.right, seal.center.dy)
+    ..quadraticBezierTo(seal.right - seal.width * 0.15, seal.bottom - seal.height * 0.15, seal.center.dx, seal.bottom)
+    ..quadraticBezierTo(seal.left + seal.width * 0.15, seal.bottom - seal.height * 0.15, seal.left, seal.center.dy)
+    ..quadraticBezierTo(seal.left + seal.width * 0.15, seal.top + seal.height * 0.15, seal.center.dx, seal.top)
+    ..close();
+  c.drawPath(path, Paint()..shader = ui.Gradient.linear(seal.topCenter, seal.bottomCenter, [_p.red, _p.redDark]));
+  c.drawCircle(seal.center, seal.height * 0.2, Paint()..color = _p.goldLight);
+}
+
+void _wind(Canvas c, Rect r, int n) {
+  // 1 Doğu, 2 Güney, 3 Batı, 4 Kuzey — pusula gülü, yön kolu vurgulu.
+  const letters = ['D', 'G', 'B', 'K'];
+  final ctr = Offset(r.center.dx, r.top + r.height * 0.37);
+  final len = r.width * 0.44;
+  c.drawCircle(ctr, len * 0.98, Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = r.width * 0.025
+    ..color = _p.inkSoft.withValues(alpha: 0.35));
+  for (var k = 0; k < 4; k++) {
+    final a = k * math.pi / 2;
+    final main = k == n - 1; // D, G, B, K sırası açılarla aynı
+    c.save();
+    c.translate(ctr.dx, ctr.dy);
+    c.rotate(a);
+    final l = main ? len : len * 0.62;
+    final w = len * 0.2;
+    final left = Path()
+      ..moveTo(0, 0)
+      ..lineTo(l, 0)
+      ..lineTo(w, -w)
+      ..close();
+    final right = Path()
+      ..moveTo(0, 0)
+      ..lineTo(l, 0)
+      ..lineTo(w, w)
+      ..close();
+    c.drawPath(left, Paint()..color = main ? _p.red : _p.blue);
+    c.drawPath(right, Paint()..color = main ? _p.redDark : _p.blueDark);
+    c.restore();
+  }
+  c.drawCircle(ctr, len * 0.12, Paint()..color = _p.goldLight);
+  _embossed(c, letters[n - 1], Offset(r.center.dx, r.bottom - r.height * 0.13), r.height * 0.27, _p.ink);
+}
+
+void _dragon(Canvas c, Rect r, int n) {
+  final ctr = r.center;
+  switch (n) {
+    case 1: // Lal alev
+      final s = r.width * 0.42;
+      Path flame(double k, double dy) => Path()
+        ..moveTo(ctr.dx, ctr.dy - s * 1.5 * k + dy)
+        ..cubicTo(ctr.dx + s * 0.3 * k, ctr.dy - s * 0.9 * k + dy, ctr.dx + s * 1.25 * k, ctr.dy - s * 0.2 * k + dy, ctr.dx + s * 0.9 * k, ctr.dy + s * 0.75 * k + dy)
+        ..cubicTo(ctr.dx + s * 0.6 * k, ctr.dy + s * 1.3 * k + dy, ctr.dx - s * 0.6 * k, ctr.dy + s * 1.3 * k + dy, ctr.dx - s * 0.9 * k, ctr.dy + s * 0.75 * k + dy)
+        ..cubicTo(ctr.dx - s * 1.25 * k, ctr.dy - s * 0.2 * k + dy, ctr.dx - s * 0.3 * k, ctr.dy - s * 0.9 * k + dy, ctr.dx, ctr.dy - s * 1.5 * k + dy)
+        ..close();
+      final b = flame(1, 0).getBounds();
+      c.drawPath(flame(1, 0), Paint()..shader = ui.Gradient.linear(b.topCenter, b.bottomCenter, [Color.lerp(_p.red, _p.gold, 0.2)!, _p.redDark]));
+      c.drawPath(flame(0.6, s * 0.35), Paint()..shader = ui.Gradient.linear(b.center, b.bottomCenter, [_p.goldLight, _p.gold]));
+      c.drawPath(flame(0.28, s * 0.6), Paint()..color = _p.ivoryTop);
+    case 2: // Yeşim yaprak
+      final s = r.width * 0.46;
+      c.save();
+      c.translate(ctr.dx, ctr.dy);
+      c.rotate(-0.45);
+      final p = Path()
+        ..moveTo(0, -s * 1.45)
+        ..quadraticBezierTo(s * 1.15, -s * 0.2, 0, s * 1.45)
+        ..quadraticBezierTo(-s * 1.15, -s * 0.2, 0, -s * 1.45)
+        ..close();
+      c.drawPath(p, Paint()..shader = ui.Gradient.linear(Offset(-s, 0), Offset(s, 0), [_p.greenLight, _p.green, _p.greenDark], [0, 0.5, 1]));
+      final vein = Paint()
+        ..color = const Color(0xAAFFFFFF)
+        ..strokeWidth = s * 0.06
+        ..strokeCap = StrokeCap.round;
+      c.drawLine(Offset(0, -s * 1.2), Offset(0, s * 1.35), vein);
+      for (var k = -2; k <= 2; k++) {
+        final y = k * s * 0.4;
+        c.drawLine(Offset(0, y), Offset(s * 0.45, y - s * 0.3), vein..strokeWidth = s * 0.035);
+        c.drawLine(Offset(0, y), Offset(-s * 0.45, y - s * 0.3), vein);
+      }
+      c.restore();
+    default: // Lacivert çift çerçeve
+      final fr = Rect.fromCenter(center: ctr, width: r.width * 0.86, height: r.height * 0.84);
+      final pnt = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r.width * 0.075
+        ..shader = ui.Gradient.linear(fr.topLeft, fr.bottomRight, [_p.blue, _p.blueDark]);
+      c.drawRRect(RRect.fromRectAndRadius(fr, Radius.circular(r.width * 0.08)), pnt);
+      c.drawRRect(RRect.fromRectAndRadius(fr.deflate(r.width * 0.16), Radius.circular(r.width * 0.04)), pnt..strokeWidth = r.width * 0.03);
+      for (final o in [fr.topLeft, fr.topRight, fr.bottomLeft, fr.bottomRight]) {
+        c.drawCircle(o, r.width * 0.06, Paint()..color = _p.gold);
+      }
+  }
+}
+
+void _flower(Canvas c, Rect r, int n) {
+  const petalsBy = [5, 6, 8, 4];
+  final colors = [
+    (Color.lerp(_p.red, const Color(0xFFFFFFFF), 0.35)!, _p.red),
+    (Color.lerp(_p.red, _p.blue, 0.5)!, Color.lerp(_p.redDark, _p.blueDark, 0.5)!),
+    (_p.goldLight, _p.gold),
+    (_p.red, _p.redDark),
+  ];
+  final (light, dark) = colors[n - 1];
+  final petals = petalsBy[n - 1];
+  final ctr = Offset(r.center.dx, r.top + r.height * 0.38);
+  final pr = r.width * 0.21;
+  final stem = Path()
+    ..moveTo(ctr.dx, ctr.dy)
+    ..quadraticBezierTo(ctr.dx - r.width * 0.1, r.bottom - r.height * 0.25, ctr.dx, r.bottom);
+  c.drawPath(stem, Paint()
+    ..style = PaintingStyle.stroke
+    ..color = _p.green
+    ..strokeWidth = r.width * 0.05);
+  final lf = Path()
+    ..moveTo(ctr.dx - r.width * 0.05, r.bottom - r.height * 0.2)
+    ..quadraticBezierTo(ctr.dx + r.width * 0.3, r.bottom - r.height * 0.35, ctr.dx + r.width * 0.35, r.bottom - r.height * 0.15)
+    ..quadraticBezierTo(ctr.dx + r.width * 0.1, r.bottom - r.height * 0.1, ctr.dx - r.width * 0.05, r.bottom - r.height * 0.2);
+  c.drawPath(lf, Paint()..color = _p.greenLight);
+  for (var k = 0; k < petals; k++) {
+    final a = k * 2 * math.pi / petals - math.pi / 2;
+    c.save();
+    c.translate(ctr.dx, ctr.dy);
+    c.rotate(a);
+    final petal = Rect.fromCenter(center: Offset(pr * 0.75, 0), width: pr * 1.35, height: pr * (petals > 6 ? 0.7 : 0.95));
+    c.drawOval(petal, Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(pr * 1.5, 0), [dark, light]));
+    c.restore();
+  }
+  c.drawCircle(ctr, pr * 0.42, Paint()..shader = ui.Gradient.radial(ctr - Offset(pr * 0.1, pr * 0.1), pr * 0.5, [_p.goldLight, _p.gold]));
+  _text(c, '$n', Offset(r.right - r.width * 0.06, r.bottom - r.height * 0.08), _serif(r.height * 0.17, _p.inkSoft, weight: 700));
+}
+
+void _season(Canvas c, Rect r, int n) {
+  final ctr = Offset(r.center.dx, r.top + r.height * 0.42);
+  final s = r.width * 0.36;
+  switch (n) {
+    case 1: // İlkbahar: tomurcuklu dal
+      final br = Paint()
+        ..color = _p.inkSoft
+        ..strokeWidth = s * 0.14
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      final p = Path()
+        ..moveTo(ctr.dx - s * 1.1, ctr.dy + s * 1.2)
+        ..quadraticBezierTo(ctr.dx - s * 0.2, ctr.dy + s * 0.3, ctr.dx + s * 0.9, ctr.dy - s * 1.0);
+      c.drawPath(p, br);
+      for (final (dx, dy, rr) in [(0.75, -0.85, 0.32), (-0.1, 0.05, 0.36), (0.45, -0.25, 0.26), (-0.7, 0.75, 0.28)]) {
+        final q = ctr + Offset(dx * s, dy * s);
+        for (var k = 0; k < 5; k++) {
+          final a = k * 2 * math.pi / 5;
+          c.drawCircle(q + Offset(math.cos(a), math.sin(a)) * s * rr * 0.55, s * rr * 0.5, Paint()..color = Color.lerp(_p.red, const Color(0xFFFFFFFF), 0.55)!);
+        }
+        c.drawCircle(q, s * rr * 0.3, Paint()..color = _p.red);
+      }
+    case 2: // Yaz: güneş
+      for (var k = 0; k < 16; k++) {
+        final a = k * math.pi / 8;
+        final d = Offset(math.cos(a), math.sin(a));
+        final l = k.isEven ? 1.3 : 1.05;
+        final tri = Path()
+          ..moveTo(ctr.dx + d.dx * s * l, ctr.dy + d.dy * s * l)
+          ..lineTo(ctr.dx + math.cos(a + 0.2) * s * 0.7, ctr.dy + math.sin(a + 0.2) * s * 0.7)
+          ..lineTo(ctr.dx + math.cos(a - 0.2) * s * 0.7, ctr.dy + math.sin(a - 0.2) * s * 0.7)
+          ..close();
+        c.drawPath(tri, Paint()..color = k.isEven ? _p.gold : _p.goldLight);
+      }
+      c.drawCircle(ctr, s * 0.7, Paint()..shader = ui.Gradient.radial(ctr - Offset(s * 0.2, s * 0.2), s * 0.8, [_p.goldLight, _p.gold, Color.lerp(_p.gold, _p.redDark, 0.45)!], [0, 0.6, 1]));
+    case 3: // Sonbahar: çınar yaprağı
+      c.save();
+      c.translate(ctr.dx, ctr.dy);
+      c.rotate(0.35);
+      final p = Path();
+      const lobes = 5;
+      for (var k = 0; k <= lobes * 2; k++) {
+        final a = -math.pi / 2 + (k - lobes) * math.pi / lobes * 0.85;
+        final rad = k.isEven ? s * 1.15 : s * 0.55;
+        final pt = Offset(math.cos(a), math.sin(a)) * rad;
+        if (k == 0) {
+          p.moveTo(pt.dx, pt.dy);
+        } else {
+          p.lineTo(pt.dx, pt.dy);
+        }
+      }
+      p.lineTo(0, s * 0.5);
+      p.close();
+      c.drawPath(p, Paint()..shader = ui.Gradient.linear(Offset(0, -s), Offset(0, s), [Color.lerp(_p.red, _p.gold, 0.45)!, _p.redDark]));
+      final v = Paint()
+        ..color = _p.redDark.withValues(alpha: 0.75)
+        ..strokeWidth = s * 0.06;
+      c.drawLine(Offset(0, s * 1.1), Offset(0, -s * 0.9), v);
+      c.drawLine(Offset.zero, Offset(-s * 0.8, -s * 0.5), v);
+      c.drawLine(Offset.zero, Offset(s * 0.8, -s * 0.5), v);
+      c.restore();
+    default: // Kış: kar tanesi
+      final paint = Paint()
+        ..shader = ui.Gradient.radial(ctr, s * 1.2, [Color.lerp(_p.blue, const Color(0xFFFFFFFF), 0.35)!, _p.blueDark])
+        ..strokeWidth = s * 0.13
+        ..strokeCap = StrokeCap.round;
+      for (var k = 0; k < 6; k++) {
+        final a = k * math.pi / 3;
+        final d = Offset(math.cos(a), math.sin(a));
+        c.drawLine(ctr, ctr + d * s * 1.2, paint);
+        for (final t in [0.5, 0.85]) {
+          final mid = ctr + d * s * t;
+          for (final sg in [-1.0, 1.0]) {
+            final b = a + sg * 0.75;
+            c.drawLine(mid, mid + Offset(math.cos(b), math.sin(b)) * s * (0.42 - t * 0.2), paint);
+          }
+        }
+      }
+      c.drawCircle(ctr, s * 0.16, Paint()..color = _p.ivoryTop);
+  }
+  _text(c, '$n', Offset(r.right - r.width * 0.06, r.bottom - r.height * 0.08), _serif(r.height * 0.17, _p.inkSoft, weight: 700));
+}
+
+void _cornerIndex(Canvas c, Rect r, int f) {
+  const suitLetter = {
+    Suit.dots: '●', Suit.bamboo: '|', Suit.characters: '#', Suit.wind: '➤',
+    Suit.dragon: '◆', Suit.flower: '✿', Suit.season: '☀',
+  };
+  final s = '${TileFace.rankOf(f)}${suitLetter[TileFace.suitOf(f)]}';
+  final tp = TextPainter(
+    text: TextSpan(text: s, style: TextStyle(fontFamily: 'Nunito', fontSize: r.height * 0.13, color: _p.ink, fontWeight: FontWeight.w800)),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  tp.paint(c, Offset(r.left + r.width * 0.06, r.top + r.height * 0.03));
+}

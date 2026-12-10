@@ -1,0 +1,379 @@
+import 'board.dart';
+import 'generator.dart';
+import 'layout.dart';
+import 'rng.dart';
+import 'solver.dart';
+import 'tile.dart';
+
+/// Özel taş türleri (eşleşme kuralını değiştirmez, ödül/sürpriz katar).
+abstract final class Special {
+  static const none = 0;
+  static const gold = 1; // eşleşince yeşim
+  static const gift = 2; // eşleşince hediye
+  static const mystery = 3; // serbest kalana dek yüzü kapalı
+  static const ice = 4; // bir komşusu kalkana dek donmuş
+  static const key = 5; // anahtar: eşleşince kilitleri açar
+  static const lock = 6; // anahtarlar kalkana dek kilitli
+}
+
+/// Özel taş oranları.
+class SpecialRates {
+  final double gold, gift, mystery, ice, lock;
+  const SpecialRates({this.gold = 0, this.gift = 0, this.mystery = 0, this.ice = 0, this.lock = 0});
+  static const none = SpecialRates();
+}
+
+sealed class HistoryEntry {}
+
+class MatchEntry extends HistoryEntry {
+  final int a, b;
+  MatchEntry(this.a, this.b);
+}
+
+class ShuffleEntry extends HistoryEntry {
+  final List<int> before, after;
+
+  /// Karıştırma buzları eritir; geri alınınca geri gelir.
+  final Set<int> iceBefore;
+
+  /// Karıştırma kilitleri de açar; geri alınınca geri gelir.
+  final Set<int> keysBefore, locksBefore;
+  ShuffleEntry(this.before, this.after, [this.iceBefore = const {}, this.keysBefore = const {}, this.locksBefore = const {}]);
+}
+
+sealed class TapResult {}
+
+class Selected extends TapResult {
+  final int slot;
+  Selected(this.slot);
+}
+
+class Deselected extends TapResult {
+  final int slot;
+  Deselected(this.slot);
+}
+
+class Matched extends TapResult {
+  final int a, b;
+  Matched(this.a, this.b);
+}
+
+/// Kilitli taşa dokunuldu; engelleyen taşlar.
+class Blocked extends TapResult {
+  final int slot;
+  final List<int> blockers;
+  Blocked(this.slot, this.blockers);
+}
+
+class Ignored extends TapResult {}
+
+/// Bir oyunun tüm mantığı. Arayüzden bağımsız, saf Dart.
+class Game {
+  final Layout layout;
+  final int seed;
+  final Geometry geo;
+  final Board board;
+  final Rng _rng;
+  final List<HistoryEntry> _undo = [];
+  final List<HistoryEntry> _redo = [];
+  int? selected;
+
+  /// Mevcut durum için bilinen bir çözüm (yoksa null). Her geçmiş girdisi
+  /// için önceki çözüm saklanır; geri alma anında eski çözüme döner.
+  List<Move>? _solution;
+  final List<List<Move>?> _solutionStack = [];
+
+  /// Oyunun başlangıçtaki yüzleri (kayıt/geri yükleme için).
+  final List<int> initialFaces;
+
+  /// Yuva → özel taş türü.
+  final Map<int, int> specials = {};
+
+  int specialOf(int slot) => specials[slot] ?? Special.none;
+
+  /// Özel taşları tohumdan deterministik dağıt. Gizemli taşlar yalnızca
+  /// başta kapalı (serbest olmayan) yuvalara konur.
+  void assignSpecials(SpecialRates r) {
+    specials.clear();
+    board.ice.clear();
+    board.keys.clear();
+    board.locks.clear();
+    if (r.gold + r.gift + r.mystery + r.ice + r.lock <= 0) return;
+    final rng = Rng(seed ^ 0x5EC1A1);
+    final order = List.generate(board.size, (i) => i);
+    rng.shuffle(order);
+    var gold = (board.size * r.gold).round();
+    var gift = (board.size * r.gift).round();
+    var mystery = (board.size * r.mystery).round();
+    final solL = _solution;
+    // Kilit ve anahtar: çözümün başlarındaki bir çift anahtar olur; ondan
+    // sonra kalkan taşların bir kısmı kilitlenir. Çözüm sırası korunur.
+    if (r.lock > 0 && solL != null && solL.length > 6) {
+      var keyStep = (solL.length * 0.2).floor().clamp(1, solL.length - 3);
+      while (keyStep < solL.length - 3 && (specials.containsKey(solL[keyStep].$1) || specials.containsKey(solL[keyStep].$2))) {
+        keyStep++;
+      }
+      final (ka, kb) = solL[keyStep];
+      if (!specials.containsKey(ka) && !specials.containsKey(kb)) {
+        specials[ka] = Special.key;
+        specials[kb] = Special.key;
+        board.keys.addAll([ka, kb]);
+        var locks = (board.size * r.lock).round();
+        for (final i in order) {
+          if (locks == 0) break;
+          if (specials.containsKey(i)) continue;
+          final st = solL.indexWhere((m) => m.$1 == i || m.$2 == i);
+          if (st > keyStep + 1) {
+            specials[i] = Special.lock;
+            board.locks.add(i);
+            locks--;
+          }
+        }
+      }
+    }
+    // Buz: yalnızca bilinen çözümde bir komşusu kendisinden önce kalkan
+    // taşlara konur; böylece tahta çözülebilir kalır.
+    var ice = (board.size * r.ice).round();
+    final sol = _solution;
+    if (ice > 0 && sol != null) {
+      final step = <int, int>{};
+      for (var k = 0; k < sol.length; k++) {
+        step[sol[k].$1] = k;
+        step[sol[k].$2] = k;
+      }
+      for (final i in order) {
+        if (ice == 0) break;
+        if (specials.containsKey(i)) continue;
+        final nb = geo.neighbors[i];
+        if (nb.isEmpty || !step.containsKey(i)) continue;
+        final earliest = nb.map((j) => step[j] ?? 1 << 30).reduce((a, b) => a < b ? a : b);
+        if (earliest < step[i]!) {
+          specials[i] = Special.ice;
+          board.ice.add(i);
+          ice--;
+        }
+      }
+    }
+    for (final i in order) {
+      if (specials.containsKey(i)) continue;
+      if (mystery > 0 && !board.isFree(i)) {
+        specials[i] = Special.mystery;
+        mystery--;
+      } else if (gold > 0) {
+        specials[i] = Special.gold;
+        gold--;
+      } else if (gift > 0) {
+        specials[i] = Special.gift;
+        gift--;
+      }
+    }
+  }
+
+  Game._(this.layout, this.seed, this.geo, this.board, this._rng,
+      this._solution)
+      : initialFaces = List.of(board.faces);
+
+  /// Bilinen çözümüyle birlikte bir oyunun tahta kopyası (benzetim için).
+  factory Game.fromBoard(Game g, Board b) {
+    final c = Game._(g.layout, g.seed, g.geo, b, Rng(g.seed ^ 0x55AA), g._solution == null ? null : List.of(g._solution!));
+    return c;
+  }
+
+  /// Kaydedilebilir biçim: dizilim, başlangıç yüzleri ve hamle geçmişi.
+  Map<String, dynamic> toJson() => {
+        'name': layout.name,
+        'slots': [for (final s in layout.slots) [s.x, s.y, s.z]],
+        'faces0': initialFaces,
+        'seed': seed,
+        'specials': specials.map((k, v) => MapEntry('$k', v)),
+        'hist': [
+          for (final e in _undo)
+            switch (e) {
+              MatchEntry(:final a, :final b) => [a, b],
+              ShuffleEntry(:final after) => {'s': after},
+            }
+        ],
+      };
+
+  /// [toJson] çıktısından oyunu geri kurar; geçmiş geri alınabilir kalır.
+  static Game fromJson(Map<String, dynamic> j) {
+    final slots = [
+      for (final s in j['slots'] as List) Slot((s as List)[0] as int, s[1] as int, s[2] as int),
+    ];
+    final layout = Layout(id: 'kayit', name: j['name'] as String? ?? '', slots: slots);
+    final geo = Geometry(layout);
+    final faces0 = [for (final f in j['faces0'] as List) f as int];
+    final seed = j['seed'] as int? ?? 0;
+    final g = Game._(layout, seed, geo, Board(geo, faces0), Rng(seed ^ 0x77), null);
+    ((j['specials'] as Map?) ?? {}).forEach((k, v) => g.specials[int.parse(k as String)] = v as int);
+    g.specials.forEach((k, v) {
+      if (v == Special.ice) g.board.ice.add(k);
+      if (v == Special.key) g.board.keys.add(k);
+      if (v == Special.lock) g.board.locks.add(k);
+    });
+    for (final h in j['hist'] as List) {
+      if (h is List) {
+        g._apply(MatchEntry(h[0] as int, h[1] as int));
+      } else {
+        g._apply(ShuffleEntry(List.of(g.board.faces), [for (final f in (h as Map)['s'] as List) f as int],
+            Set.of(g.board.ice), Set.of(g.board.keys), Set.of(g.board.locks)));
+      }
+    }
+    return g;
+  }
+
+  factory Game.newGame(Layout layout, int seed, {Geometry? geometry, int? distinctGroups}) {
+    final geo = geometry ?? Geometry(layout);
+    final rng = Rng(seed);
+    final gen = Generator(geo, rng);
+    final board = gen.newBoard(distinctGroups: distinctGroups);
+    return Game._(layout, seed, geo, board, rng, gen.lastSolution);
+  }
+
+  /// Oyuncu (a,b)'yi oynadıktan sonra bilinen çözümü günceller.
+  /// Tahta taşları kaldırdıkça serbestlik yalnızca artar; bu yüzden çözümden
+  /// bir çifti öne almak geri kalanını bozmaz. Çiftler çaprazlandıysa onarım
+  /// denenir ve yeniden oynatılarak doğrulanır.
+  List<Move>? _advanceSolution(List<Move>? sol, int a, int b) {
+    if (sol == null) return null;
+    bool same(Move m, int x, int y) =>
+        (m.$1 == x && m.$2 == y) || (m.$1 == y && m.$2 == x);
+    final i = sol.indexWhere((m) => same(m, a, b));
+    if (i >= 0) return [...sol.sublist(0, i), ...sol.sublist(i + 1)];
+    final ia = sol.indexWhere((m) => m.$1 == a || m.$2 == a);
+    final ib = sol.indexWhere((m) => m.$1 == b || m.$2 == b);
+    if (ia < 0 || ib < 0) return null;
+    final c = sol[ia].$1 == a ? sol[ia].$2 : sol[ia].$1;
+    final d = sol[ib].$1 == b ? sol[ib].$2 : sol[ib].$1;
+    if (!TileFace.matches(board.faces[c], board.faces[d])) return null;
+    final late = ia > ib ? ia : ib;
+    final repaired = <Move>[
+      for (var k = 0; k < sol.length; k++)
+        if (k == late) (c, d) else if (k != ia && k != ib) sol[k],
+    ];
+    return _replays(repaired) ? repaired : null;
+  }
+
+  bool _replays(List<Move> moves) {
+    final c = board.copy();
+    for (final (x, y) in moves) {
+      if (!c.canMatch(x, y)) return false;
+      c.remove(x, y);
+    }
+    return c.isCleared;
+  }
+
+  bool get isWon => board.isCleared;
+  bool get isStuck => !board.isCleared && !board.hasMoves;
+  bool get canUndo => _undo.isNotEmpty;
+  bool get canRedo => _redo.isNotEmpty;
+  int get matchCount => _undo.whereType<MatchEntry>().length;
+
+  TapResult tap(int slot) {
+    if (!board.present[slot]) return Ignored();
+    if (!board.isFree(slot)) return Blocked(slot, board.blockersOf(slot));
+    final sel = selected;
+    if (sel == null) {
+      selected = slot;
+      return Selected(slot);
+    }
+    if (sel == slot) {
+      selected = null;
+      return Deselected(slot);
+    }
+    if (TileFace.matches(board.faces[sel], board.faces[slot])) {
+      _apply(MatchEntry(sel, slot));
+      _redo.clear();
+      selected = null;
+      return Matched(sel, slot);
+    }
+    selected = slot;
+    return Selected(slot);
+  }
+
+  void _apply(HistoryEntry e, {List<Move>? shuffleSolution}) {
+    _solutionStack.add(_solution);
+    switch (e) {
+      case MatchEntry(:final a, :final b):
+        board.remove(a, b);
+        _solution = _advanceSolution(_solution, a, b);
+      case ShuffleEntry(:final after):
+        board.faces.setAll(0, after);
+        board.ice.clear();
+        board.keys.clear();
+        board.locks.clear();
+        _solution = shuffleSolution;
+    }
+    _undo.add(e);
+  }
+
+  HistoryEntry? undo() {
+    if (_undo.isEmpty) return null;
+    final e = _undo.removeLast();
+    _solution = _solutionStack.removeLast();
+    switch (e) {
+      case MatchEntry(:final a, :final b):
+        board.restore(a, b);
+      case ShuffleEntry(:final before, :final iceBefore, :final keysBefore, :final locksBefore):
+        board.faces.setAll(0, before);
+        board.ice.addAll(iceBefore);
+        board.keys.addAll(keysBefore);
+        board.locks.addAll(locksBefore);
+    }
+    _redo.add(e);
+    selected = null;
+    return e;
+  }
+
+  HistoryEntry? redo() {
+    if (_redo.isEmpty) return null;
+    final e = _redo.removeLast();
+    _apply(e);
+    selected = null;
+    return e;
+  }
+
+  /// Kalan taşları çözülebilir biçimde karıştırır.
+  bool shuffle() {
+    final gen = Generator(geo, _rng);
+    final after = gen.reshuffle(board);
+    if (after == null) return false;
+    _apply(ShuffleEntry(List.of(board.faces), after, Set.of(board.ice), Set.of(board.keys), Set.of(board.locks)),
+        shuffleSolution: gen.lastSolution);
+    _redo.clear();
+    selected = null;
+    return true;
+  }
+
+  /// Akıllı ipucu: çözüm yolundaki ilk hamle; çözücü karar veremezse
+  /// herhangi bir geçerli hamle.
+  Move? hint({int maxNodes = 50000}) {
+    if (_solution == null) {
+      final r = Solver.solve(board, maxNodes: maxNodes);
+      if (r.status == Solvability.solvable) _solution = r.moves;
+    }
+    final sol = _solution;
+    if (sol != null && sol.isNotEmpty) return sol.first;
+    final m = board.availableMoves();
+    return m.isEmpty ? null : m.first;
+  }
+
+  /// Çözüm biliniyorsa anında; değilse çözücüyle (bulursa saklar).
+  Solvability solvability({int maxNodes = 50000}) {
+    if (_solution != null) return Solvability.solvable;
+    final r = Solver.solve(board, maxNodes: maxNodes);
+    if (r.status == Solvability.solvable) _solution = r.moves;
+    return r.status;
+  }
+
+  /// Çözülebilir son duruma kadar geri alır. Geri alınan adım sayısı.
+  int rewindToSolvable({int maxNodes = 50000}) {
+    var steps = 0;
+    while (_undo.isNotEmpty &&
+        solvability(maxNodes: maxNodes) == Solvability.unsolvable) {
+      undo();
+      steps++;
+    }
+    return steps;
+  }
+}
