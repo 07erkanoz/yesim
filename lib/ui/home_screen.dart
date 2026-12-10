@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/levels.dart';
 import '../state/progress.dart';
+import '../update/update_sheet.dart';
+import '../update/updater.dart';
 import 'about_screen.dart';
 import 'achievements_screen.dart';
 import 'album_screen.dart';
@@ -37,6 +39,30 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     p.addListener(_changed);
+    // Android: günde bir kez sessizce yeni sürüm denetle; varsa şık kartla sor.
+    Future<void>.delayed(const Duration(seconds: 3), _autoUpdateCheck);
+  }
+
+  Future<void> _autoUpdateCheck() async {
+    if (!Updater.supported || !p.autoUpdate || !mounted) return;
+    final now = DateTime.now();
+    final today = '${now.year}-${now.month}-${now.day}';
+    if (p.lastUpdateCheck == today) return;
+    try {
+      final info = await Updater.check();
+      p.update((p) => p.lastUpdateCheck = today);
+      if (info == null || !mounted) return;
+      // "Sonra" denen sürüm 3 gün sorulmaz
+      final parts = p.updateSnooze.split('|');
+      if (parts.length == 2 && parts[0] == info.version) {
+        final since = DateTime.tryParse(parts[1]);
+        if (since != null && now.difference(since).inDays < 3) return;
+      }
+      p.update((p) => p.updateSnooze = '${info.version}|${now.toIso8601String()}');
+      await showUpdateSheet(context, info, await Updater.currentVersion());
+    } catch (_) {
+      // Çevrimdışıyken sessiz kal; oyun internetsiz çalışır.
+    }
   }
 
   void _changed() => setState(() {});

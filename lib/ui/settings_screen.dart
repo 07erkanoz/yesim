@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../audio/sfx.dart';
 import '../state/progress.dart';
+import '../update/update_sheet.dart';
+import '../update/updater.dart';
 import 'about_screen.dart';
 import 'widgets.dart';
 
@@ -84,6 +86,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onChanged: (v) => _set((p) => p.dim = v),
                   ),
                 ),
+                if (Updater.supported) ...[
+                  SwitchListTile(
+                    title: const Text('Güncellemeleri denetle', style: style),
+                    subtitle: const Text('Günde bir kez GitHub\'dan yeni sürüme bakar; hiçbir bilgi gönderilmez', style: sub),
+                    value: p.autoUpdate,
+                    onChanged: (v) => _set((p) => p.autoUpdate = v),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.system_update_rounded, color: Color(0xFFFFD98A)),
+                    title: const Text('Şimdi denetle', style: style),
+                    onTap: () => checkForUpdatesManually(context),
+                  ),
+                ],
                 ListTile(
                   leading: const Icon(Icons.info_outline_rounded, color: Color(0xFFFFD98A)),
                   title: const Text('Hakkında', style: style),

@@ -74,3 +74,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // FileProvider: uygulama içi güncellemede APK'yı kurulum ekranına vermek için
+    implementation("androidx.core:core-ktx:1.13.1")
+}

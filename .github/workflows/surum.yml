@@ -120,8 +120,12 @@ jobs:
         run: |
           cd out
           sums=$(sha256sum yesim-$V.apk yesim-$V-x86_64.tar.gz)
+          degisiklik=""
+          if [ -f "../docs/surumler/$V.md" ]; then degisiklik=$(cat "../docs/surumler/$V.md"); fi
           cat > notlar.md <<NOT
           Yeşim Mahjong $V
+
+          $degisiklik
 
           - **Android 7 ve üstü:** \`yesim-$V.apk\` (yayın anahtarıyla imzalı)
           - **LifeOS:** LifeOS Mağaza'dan kurulur ve güncellenir; \`yesim-$V-x86_64.tar.gz\` Mağaza paketinin kaynağıdır.

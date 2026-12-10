@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../state/progress.dart';
+import '../update/update_sheet.dart';
+import '../update/updater.dart';
 import 'mascot.dart';
 import 'widgets.dart';
 
@@ -70,8 +72,18 @@ class AboutScreen extends StatelessWidget {
                             color: Colors.white,
                             fontSize: 30,
                             fontVariations: [FontVariation('wght', 900)])),
-                    const Text('Sürüm $appVersion · ücretsiz · reklamsız',
-                        style: TextStyle(color: Color(0xFF9BF0D4), fontWeight: FontWeight.w800)),
+                    FutureBuilder<String>(
+                      future: Updater.currentVersion().catchError((_) => appVersion),
+                      builder: (_, v) => Text('Sürüm ${v.data ?? appVersion} · ücretsiz · reklamsız',
+                          style: const TextStyle(color: Color(0xFF9BF0D4), fontWeight: FontWeight.w800)),
+                    ),
+                    if (Updater.supported)
+                      TextButton.icon(
+                        onPressed: () => checkForUpdatesManually(context),
+                        icon: const Icon(Icons.system_update_rounded, color: Color(0xFFFFD98A)),
+                        label: const Text('Güncellemeleri denetle',
+                            style: TextStyle(color: Color(0xFFFFD98A), fontWeight: FontWeight.w800)),
+                      ),
                   ]),
                 ),
                 const SizedBox(height: 16),
@@ -118,7 +130,8 @@ class AboutScreen extends StatelessWidget {
                 section(Icons.shield_rounded, 'Gizlilik', [
                   const Text(
                       'Reklam yok, satın alma yok, izleme yok. Yeşim hiçbir kişisel veri toplamaz ve internet olmadan '
-                      'tamamen çalışır. İlerlemen yalnızca bu cihazda tutulur.',
+                      'tamamen çalışır. İlerlemen yalnızca bu cihazda tutulur. Android\'de günde bir kez yalnızca '
+                      'GitHub\'daki son sürüm numarasına bakar (Ayarlar\'dan kapatılabilir); hiçbir bilgi gönderilmez.',
                       style: body),
                 ]),
                 section(Icons.favorite_rounded, 'Emeği geçenler', [

@@ -8,6 +8,8 @@ import 'dev/snapshot.dart';
 import 'state/achievements.dart';
 import 'state/progress.dart';
 import 'ui/about_screen.dart';
+import 'update/update_sheet.dart';
+import 'update/updater.dart';
 import 'ui/achievement_toast.dart';
 import 'ui/achievements_screen.dart';
 import 'ui/album_screen.dart';
@@ -89,9 +91,36 @@ Widget _startScreen() {
   if (s == 'album') return const AlbumScreen();
   if (s == 'modes') return const ModesScreen();
   if (s == 'about') return const AboutScreen();
+  if (s.startsWith('update')) return _UpdatePreview(stage: s == 'update:indir' ? 1 : 0);
   if (s == 'tray') return const TrayScreen();
   if (s == 'link') return const LinkScreen();
   if (s == 'zen') return GameScreen(config: GameConfig.zen(0));
   if (s.startsWith('level:')) return GameScreen(config: GameConfig.level(int.parse(s.substring(6))));
   return const HomeScreen();
+}
+
+/// Geliştirme: güncelleme kartının önizlemesi (YESIM_SCREEN=update veya update:indir).
+class _UpdatePreview extends StatefulWidget {
+  final int stage;
+  const _UpdatePreview({required this.stage});
+  @override
+  State<_UpdatePreview> createState() => _UpdatePreviewState();
+}
+
+class _UpdatePreviewState extends State<_UpdatePreview> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => showUpdateSheet(
+          context,
+          const UpdateInfo('1.0.1',
+              '- Uygulama içi güncelleme: yeni sürümler artık oyunun içinden kurulur\n- 3B görünümde daha akıcı dönüş\n- Küçük düzeltmeler',
+              '', 63822064, null),
+          '1.0.0',
+          debugStage: widget.stage,
+        ));
+  }
+
+  @override
+  Widget build(BuildContext context) => const HomeScreen();
 }

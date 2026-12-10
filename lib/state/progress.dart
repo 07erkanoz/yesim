@@ -60,6 +60,13 @@ class Progress extends ChangeNotifier {
 
   bool simpleMode = false;
 
+  /// Android: günde bir kez GitHub'dan yeni sürüm denetimi.
+  bool autoUpdate = true;
+  String lastUpdateCheck = '';
+
+  /// "Sonra" denen sürüm ve günü (3 gün yeniden sorulmaz).
+  String updateSnooze = '';
+
   /// Oyunda 3B görünüm açık mı.
   bool view3d = false;
 
@@ -180,6 +187,9 @@ class Progress extends ChangeNotifier {
       lastSpin = j['lastSpin'] as String? ?? '';
       chapterTiles = j['chapterTiles'] as bool? ?? true;
       view3d = j['view3d'] as bool? ?? false;
+      autoUpdate = j['autoUpdate'] as bool? ?? true;
+      lastUpdateCheck = j['lastUpdateCheck'] as String? ?? '';
+      updateSnooze = j['updateSnooze'] as String? ?? '';
       music = j['music'] as bool? ?? true;
       storiesSeen
         ..clear()
@@ -246,6 +256,9 @@ class Progress extends ChangeNotifier {
           'lastSpin': lastSpin,
           'chapterTiles': chapterTiles,
           'view3d': view3d,
+          'autoUpdate': autoUpdate,
+          'lastUpdateCheck': lastUpdateCheck,
+          'updateSnooze': updateSnooze,
           'music': music,
           'flags': flags.toList(),
           'album': albumPieces.toList(),
