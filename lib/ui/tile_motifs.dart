@@ -29,13 +29,79 @@ const _honorIcons = <String, List<IconData>>{
     Icons.auto_awesome_rounded, Icons.brightness_2_rounded, Icons.thunderstorm_rounded, Icons.flare_rounded,
     Icons.cyclone_rounded, Icons.rocket_rounded,
   ],
+  'botanik': [
+    Icons.spa_rounded, Icons.eco_rounded, Icons.grass_rounded, Icons.park_rounded,
+    Icons.local_florist_rounded, Icons.filter_vintage_rounded, Icons.yard_rounded,
+    Icons.emoji_nature_rounded, Icons.flutter_dash_rounded, Icons.bug_report_rounded, Icons.forest_rounded,
+    Icons.water_drop_rounded, Icons.wb_sunny_rounded, Icons.air_rounded, Icons.cloud_rounded,
+  ],
+  'gece': [
+    Icons.dark_mode_rounded, Icons.cloud_rounded, Icons.air_rounded, Icons.water_drop_rounded,
+    Icons.auto_awesome_rounded, Icons.nights_stay_rounded, Icons.flare_rounded,
+    Icons.flashlight_on_rounded, Icons.hotel_rounded, Icons.visibility_rounded, Icons.park_rounded,
+    Icons.hotel_class_rounded, Icons.diamond_rounded, Icons.ac_unit_rounded, Icons.thunderstorm_rounded,
+  ],
+  'altin': [
+    Icons.storefront_rounded, Icons.door_front_door_rounded, Icons.mosque_rounded, Icons.account_balance_rounded,
+    Icons.lock_rounded, Icons.key_rounded, Icons.redeem_rounded,
+    Icons.local_fire_department_rounded, Icons.lightbulb_rounded, Icons.emoji_events_rounded, Icons.shopping_basket_rounded,
+    Icons.wb_sunny_rounded, Icons.wb_twilight_rounded, Icons.nights_stay_rounded, Icons.auto_awesome_rounded,
+  ],
+  'mercan': [
+    Icons.beach_access_rounded, Icons.water_rounded, Icons.waves_rounded, Icons.pool_rounded,
+    Icons.set_meal_rounded, Icons.scuba_diving_rounded, Icons.anchor_rounded,
+    Icons.emoji_nature_rounded, Icons.filter_vintage_rounded, Icons.water_drop_rounded, Icons.bubble_chart_rounded,
+    Icons.wb_sunny_rounded, Icons.cloud_rounded, Icons.air_rounded, Icons.thunderstorm_rounded,
+  ],
+  'lavanta': [
+    Icons.terrain_rounded, Icons.landscape_rounded, Icons.hiking_rounded, Icons.cabin_rounded,
+    Icons.ac_unit_rounded, Icons.water_drop_rounded, Icons.wind_power_rounded,
+    Icons.spa_rounded, Icons.grass_rounded, Icons.filter_vintage_rounded, Icons.yard_rounded,
+    Icons.wb_sunny_rounded, Icons.cloud_rounded, Icons.thunderstorm_rounded, Icons.nights_stay_rounded,
+  ],
+  'obsidyen': [
+    Icons.castle_rounded, Icons.shield_rounded, Icons.flag_rounded, Icons.door_front_door_rounded,
+    Icons.local_fire_department_rounded, Icons.bolt_rounded, Icons.visibility_rounded,
+    Icons.diamond_rounded, Icons.token_rounded, Icons.hexagon_rounded, Icons.auto_awesome_rounded,
+    Icons.wb_twilight_rounded, Icons.nights_stay_rounded, Icons.thunderstorm_rounded, Icons.ac_unit_rounded,
+  ],
+};
+
+// İkişer işaret sayı takımlarının silüetini, üçüncüsü rakamların mührünü belirler.
+const _stampSets = <String, (IconData, IconData, IconData)>{
+  'botanik': (Icons.water_drop_rounded, Icons.eco_rounded, Icons.spa_rounded),
+  'gece': (Icons.diamond_rounded, Icons.flare_rounded, Icons.dark_mode_rounded),
+  'altin': (Icons.wb_sunny_rounded, Icons.lightbulb_rounded, Icons.key_rounded),
+  'mercan': (Icons.bubble_chart_rounded, Icons.set_meal_rounded, Icons.waves_rounded),
+  'lavanta': (Icons.ac_unit_rounded, Icons.grass_rounded, Icons.terrain_rounded),
+  'obsidyen': (Icons.hexagon_rounded, Icons.local_fire_department_rounded, Icons.shield_rounded),
 };
 
 bool _paintMotifFace(Canvas c, int f, Rect r) {
   final m = _p.motif;
   if (m == 'klasik') return false;
   final rank = TileFace.rankOf(f);
-  switch (TileFace.suitOf(f)) {
+  final suit = TileFace.suitOf(f);
+  if (_stampSets[m] case (final pip, final stalk, final seal)) {
+    switch (suit) {
+      case Suit.dots:
+      case Suit.bamboo:
+        final isPip = suit == Suit.dots;
+        final size = r.width * (rank == 1 ? 0.76 : rank <= 4 ? 0.32 : 0.26);
+        final color = isPip ? _p.blue : _p.redDark;
+        final ink = Color.lerp(color, _p.ink, 0.36)!;
+        for (final point in _pips[rank]!) {
+          _iconGlyph(c, isPip ? pip : stalk, _at(r, point), size, ink);
+        }
+      case Suit.characters:
+        _embossed(c, '$rank', Offset(r.center.dx, r.top + r.height * 0.36), r.height * 0.54, _p.ink);
+        _iconGlyph(c, seal, Offset(r.center.dx, r.bottom - r.height * 0.15), r.width * 0.30, _p.inkSoft);
+      default:
+        _motifHonor(c, r, f - 27, m);
+    }
+    return true;
+  }
+  switch (suit) {
     case Suit.dots:
       _motifPips(c, r, rank, m);
     case Suit.bamboo:
@@ -72,21 +138,15 @@ void _motifPips(Canvas c, Rect r, int n, String m) {
     final p = _at(r, pts[i]);
     final (col, dark) = _schemeColor(n, i);
     switch (m) {
-      case 'bahce': // papatya
-        final petals = n == 1 ? 12 : 8;
-        for (var k = 0; k < petals; k++) {
-          final a = k * 2 * math.pi / petals;
-          c.save();
-          c.translate(p.dx, p.dy);
-          c.rotate(a);
-          c.drawOval(Rect.fromCenter(center: Offset(rad * 0.55, 0), width: rad * 0.9, height: rad * 0.42), Paint()..color = col);
-          c.restore();
+      case 'bahce':
+        final blossom = rad * (n <= 4 ? 1.12 : 1.0);
+        final petal = Paint()..color = n <= 4 ? _p.red : col;
+        for (var k = 0; k < 5; k++) {
+          final a = k * 2 * math.pi / 5 - math.pi / 2;
+          final tip = p + Offset(math.cos(a), math.sin(a)) * (blossom * 0.58);
+          c.drawCircle(tip, blossom * 0.37, petal);
         }
-        c.drawCircle(p, rad * 0.38, Paint()..color = _p.gold);
-        c.drawCircle(p, rad * 0.38, Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = rad * 0.08
-          ..color = dark);
+        c.drawCircle(p, blossom * 0.28, Paint()..color = _p.goldLight);
       case 'ziyafet': // elma
         c.drawCircle(p + Offset(-rad * 0.28, rad * 0.05), rad * 0.72, Paint()..color = col);
         c.drawCircle(p + Offset(rad * 0.28, rad * 0.05), rad * 0.72, Paint()..color = col);
@@ -129,7 +189,7 @@ void _motifPips(Canvas c, Rect r, int n, String m) {
 void _motifSticks(Canvas c, Rect r, int n, String m) {
   if (n == 1) {
     final icon = switch (m) {
-      'bahce' => Icons.local_florist_rounded,
+      'bahce' => Icons.spa_rounded,
       'ziyafet' => Icons.restaurant_rounded,
       'deniz' => Icons.set_meal_rounded,
       _ => Icons.rocket_launch_rounded,

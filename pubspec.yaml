@@ -68,6 +68,7 @@ flutter:
 
   assets:
     - assets/icon/yesim_icon.png
+    - assets/scenes/
 
   fonts:
     - family: Nunito

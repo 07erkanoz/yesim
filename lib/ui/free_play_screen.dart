@@ -5,6 +5,8 @@ import '../core/layout_gen.dart';
 import '../core/layouts.dart';
 import '../state/progress.dart';
 import 'game_screen.dart';
+import 'jade_style.dart';
+import '../core/levels.dart';
 import 'tile_art.dart';
 import 'tile_preview.dart';
 import 'widgets.dart';
@@ -80,6 +82,7 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
         title: c.name,
         subtitle: '${c.group} · ${['Kolay', 'Normal', 'Zor'][_difficulty]}',
         tableTop: t.top,
+        tableThemeId: t.id,
         tableBottom: t.bottom,
         accent: t.accent,
         palette: TilePalette.byId(p.tileSet),
@@ -90,9 +93,19 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
   @override
   Widget build(BuildContext context) {
     final t = _theme;
+    final chapter = tableThemes.indexOf(t);
     return Scaffold(
       body: Stack(children: [
-        Positioned.fill(child: Backdrop(top: t.top, bottom: t.bottom, accent: t.accent, animate: !p.powerSave)),
+        Positioned.fill(
+          child: p.simpleMode
+              ? Backdrop(top: t.top, bottom: t.bottom, accent: t.accent, animate: !p.powerSave)
+              : ChapterScenery(
+                  chapter: chapter,
+                  stage: 0,
+                  scene: SceneSpec(t.top, t.bottom, t.accent, chapter % scenePatterns),
+                  placement: SceneryPlacement.map,
+                ),
+        ),
         SafeArea(
           child: Column(children: [
             Row(children: [

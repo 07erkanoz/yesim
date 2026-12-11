@@ -17,6 +17,7 @@ import 'board_controller.dart' show kW, kH, kD;
 import 'mode_widgets.dart';
 import 'tile_art.dart';
 import 'widgets.dart';
+import 'jade_style.dart';
 
 /// 3'lü Tepsi modu.
 class TrayScreen extends StatefulWidget {
@@ -248,11 +249,15 @@ class _TrayScreenState extends State<TrayScreen> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    final scene = sceneFor(1 + widget.round * 9 % 400);
+    final sceneLevel = 1 + widget.round * 9 % levelsPerTour;
+    final scene = sceneFor(sceneLevel);
     return Scaffold(
       body: Stack(children: [
         Positioned.fill(
-            child: Backdrop(top: scene.top, bottom: scene.bottom, accent: scene.accent, pattern: scene.pattern, animate: !p.powerSave)),
+            child: p.simpleMode
+                ? Backdrop(top: scene.top, bottom: scene.bottom, accent: scene.accent, pattern: scene.pattern, animate: !p.powerSave)
+                : ChapterScenery.level(sceneLevel, placement: SceneryPlacement.table),
+        ),
         SafeArea(
           child: Column(children: [
             Row(children: [

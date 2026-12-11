@@ -427,7 +427,8 @@ class BoardController extends ChangeNotifier {
   /// pitch = masaya eğilme (0 = tepeden bakış).
   bool mode3d = false;
   double yaw = 0, pitch = 0;
-  double _pitchUser = 0.72;
+  static const double _initialPitch = 0.55;
+  double _pitchUser = _initialPitch;
   double _yawVel = 0, _pitchVel = 0;
 
   /// 3B çizimin son karesindeki üst yüz dörtgenleri (dokunma için).
@@ -516,7 +517,7 @@ class BoardController extends ChangeNotifier {
     _yawVel = 0;
     _pitchVel = 0;
     _yawHome = true;
-    _pitchUser = 0.72;
+    _pitchUser = _initialPitch;
     _kick();
   }
 

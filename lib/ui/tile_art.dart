@@ -72,6 +72,7 @@ class TilePalette {
 
   static const botanik = TilePalette(
     id: 'botanik',
+    motif: 'botanik',
     name: 'Botanik',
     ivoryTop: Color(0xFFFBFCF0),
     ivoryMid: Color(0xFFEFF3DC),
@@ -96,6 +97,7 @@ class TilePalette {
 
   static const gece = TilePalette(
     id: 'gece',
+    motif: 'gece',
     name: 'Gece Taşları',
     ivoryTop: Color(0xFF2C3557),
     ivoryMid: Color(0xFF222A48),
@@ -141,8 +143,10 @@ class TilePalette {
 
   static const altin = TilePalette(
     id: 'altin',
+    motif: 'altin',
     name: 'Altın Seri',
     seam: Color(0xFF8E6A1E),
+    gold: Color(0xFF8C561F),
     jadeLight: Color(0xFFFFE08A),
     jade: Color(0xFFD9A93A),
     jadeDark: Color(0xFF8A6214),
@@ -151,6 +155,7 @@ class TilePalette {
 
   static const mercan = TilePalette(
     id: 'mercan',
+    motif: 'mercan',
     name: 'Mercan',
     ivoryTop: Color(0xFFFFF8F2),
     ivoryMid: Color(0xFFFCEDE3),
@@ -170,6 +175,7 @@ class TilePalette {
 
   static const lavanta = TilePalette(
     id: 'lavanta',
+    motif: 'lavanta',
     name: 'Lavanta',
     ivoryTop: Color(0xFFFCFAFF),
     ivoryMid: Color(0xFFF1ECFA),
@@ -193,6 +199,7 @@ class TilePalette {
 
   static const obsidyen = TilePalette(
     id: 'obsidyen',
+    motif: 'obsidyen',
     name: 'Obsidyen',
     ivoryTop: Color(0xFF2A2A2E),
     ivoryMid: Color(0xFF1F1F23),
@@ -221,23 +228,24 @@ class TilePalette {
     id: 'bahce',
     name: 'Bahçe',
     motif: 'bahce',
-    ivoryTop: Color(0xFFFDFCF2),
-    ivoryMid: Color(0xFFF3F1DE),
-    ivoryBottom: Color(0xFFE3E2C2),
+    ivoryTop: Color(0xFFFFF8E6),
+    ivoryMid: Color(0xFFF5E9CD),
+    ivoryBottom: Color(0xFFE3D2AC),
     ivorySide: Color(0xFFD6D6AE),
     ivorySideDark: Color(0xFFB5B78A),
     seam: Color(0xFF9C7A3C),
     jadeLight: Color(0xFF6FAE4A),
     jade: Color(0xFF4A8A2E),
     jadeDark: Color(0xFF244A14),
-    red: Color(0xFFC0435A),
-    redDark: Color(0xFF85243A),
-    blue: Color(0xFF6A5AA8),
-    blueDark: Color(0xFF3E3170),
-    green: Color(0xFF3E8E2F),
+    red: Color(0xFFA12E37),
+    redDark: Color(0xFF681F26),
+    blue: Color(0xFF244568),
+    blueDark: Color(0xFF172F4E),
+    green: Color(0xFF296B38),
     greenDark: Color(0xFF225A17),
     greenLight: Color(0xFF8CCB6A),
-    frame: Color(0x5A6FAE4A),
+    frame: Color(0x3F8A6B38),
+    inset: 0.08,
   );
 
   static const deniz = TilePalette(

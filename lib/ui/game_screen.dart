@@ -16,6 +16,7 @@ import '../state/quests.dart';
 import '../state/progress.dart';
 import 'board_controller.dart';
 import 'board_view.dart';
+import 'jade_style.dart';
 import 'mascot.dart';
 import 'reward_overlay.dart';
 import 'tile_art.dart';
@@ -32,6 +33,7 @@ class GameConfig {
   final String title, subtitle;
   final int? level;
   final int tableTop, tableBottom, accent;
+  final String? tableThemeId;
 
   /// Masa deseni (0..5).
   final int pattern;
@@ -63,6 +65,7 @@ class GameConfig {
     this.subtitle = '',
     this.level,
     this.tableTop = 0xFF14483F,
+    this.tableThemeId,
     this.tableBottom = 0xFF061B19,
     this.accent = 0xFF2E9A7E,
     this.palette = TilePalette.klasik,
@@ -82,6 +85,7 @@ class GameConfig {
     'subtitle': subtitle,
     'level': level,
     'top': tableTop,
+    if (tableThemeId != null) 'table': tableThemeId,
     'bottom': tableBottom,
     'accent': accent,
     'pattern': pattern,
@@ -95,6 +99,47 @@ class GameConfig {
     'seed': seed,
   };
 
+  static int _zenSceneLevel(int round) => 1 + (round * 7) % levelsPerTour;
+
+  ChapterScenery get scenery {
+    switch (mode) {
+      case GameMode.adventure:
+        return ChapterScenery.level(
+          level ?? 1,
+          placement: SceneryPlacement.table,
+        );
+      case GameMode.zen:
+        return ChapterScenery.level(
+          _zenSceneLevel(level ?? 0),
+          placement: SceneryPlacement.table,
+        );
+      case GameMode.daily:
+        return ChapterScenery(
+          chapter: seed % chapters.length,
+          stage: pattern % 4,
+          scene: SceneSpec(tableTop, tableBottom, accent, pattern),
+          placement: SceneryPlacement.table,
+        );
+      case GameMode.free:
+        final chapter = tableThemes.indexWhere(
+          (theme) => tableThemeId == null
+              ? theme.top == tableTop && theme.bottom == tableBottom
+              : theme.id == tableThemeId,
+        );
+        return ChapterScenery(
+          chapter: chapter < 0 ? 0 : chapter,
+          stage: 0,
+          scene: SceneSpec(
+            tableTop,
+            tableBottom,
+            accent,
+            chapter < 0 ? pattern : chapter % scenePatterns,
+          ),
+          placement: SceneryPlacement.table,
+        );
+    }
+  }
+
   /// Kayıttan devam yapılandırması.
   factory GameConfig.fromSave(Map<String, dynamic> save) {
     final c = save['config'] as Map<String, dynamic>;
@@ -107,6 +152,7 @@ class GameConfig {
       subtitle: c['subtitle'] as String? ?? '',
       level: c['level'] as int?,
       tableTop: c['top'] as int,
+      tableThemeId: c['table'] as String?,
       tableBottom: c['bottom'] as int,
       accent: c['accent'] as int,
       // Devam ederken güncel taş tercihi kullanılır (macerada otomatik mod dahil).
@@ -129,23 +175,48 @@ class GameConfig {
 
   /// Zen: süresiz, puansız, bitmeyen tahtalar. [round] kaçıncı tahta.
   factory GameConfig.zen(int round) {
-    const shapesZen = ['oval', 'kelebek', 'elmas', 'yurek', 'lale', 'halka', 'kubbe', 'kus', 'hilal', 'kare'];
+    const shapesZen = [
+      'oval',
+      'kelebek',
+      'elmas',
+      'yurek',
+      'lale',
+      'halka',
+      'kubbe',
+      'kus',
+      'hilal',
+      'kare',
+    ];
     final shape = shapesZen[round % shapesZen.length];
-    final layout = generateLayout('zen_$round', 'Zen', GenParams(
-      cols: 6 + round % 2,
-      rows: 8 + round % 2,
-      layers: 2 + round % 2,
-      shape: shape,
-      shrink: 0.2,
-      offsetChance: 0.35,
-      seed: 900 + round,
-    ));
-    final scene = sceneFor(1 + (round * 7) % 400);
+    final layout = generateLayout(
+      'zen_$round',
+      'Zen',
+      GenParams(
+        cols: 6 + round % 2,
+        rows: 8 + round % 2,
+        layers: 2 + round % 2,
+        shape: shape,
+        shrink: 0.2,
+        offsetChance: 0.35,
+        seed: 900 + round,
+      ),
+    );
+    final scene = sceneFor(_zenSceneLevel(round));
     return GameConfig(
       mode: GameMode.zen,
       layout: layout.size >= 30
           ? layout
-          : generateLayout('zen_$round', 'Zen', GenParams(cols: 6, rows: 8, layers: 2, shape: 'oval', seed: round)),
+          : generateLayout(
+              'zen_$round',
+              'Zen',
+              GenParams(
+                cols: 6,
+                rows: 8,
+                layers: 2,
+                shape: 'oval',
+                seed: round,
+              ),
+            ),
       seed: DateTime.now().microsecondsSinceEpoch & 0x7FFFFFFF,
       distinctGroups: 16,
       title: 'Zen',
@@ -496,10 +567,13 @@ class _GameScreenState extends State<GameScreen> {
             final q = c.quads3d[i]!;
             return (q[0] + q[1] + q[2] + q[3]) / 4;
           }
+
           final before = c.board.remaining;
           c.tapAt(ctr(h.$1));
           c.tapAt(ctr(h.$2));
-          debugPrint('3B dokunma testi: ${before - c.board.remaining == 2 ? "BAŞARILI" : "BAŞARISIZ"}');
+          debugPrint(
+            '3B dokunma testi: ${before - c.board.remaining == 2 ? "BAŞARILI" : "BAŞARISIZ"}',
+          );
         });
         return;
       }
@@ -615,7 +689,9 @@ class _GameScreenState extends State<GameScreen> {
         prog.update((p) => p.zenBoards++);
         Future<void>.delayed(const Duration(milliseconds: 3200), () {
           if (!mounted) return;
-          Navigator.of(context).pushReplacement(fadeRoute(GameScreen(config: GameConfig.zen((cfg.level ?? 0) + 1))));
+          Navigator.of(context).pushReplacement(
+            fadeRoute(GameScreen(config: GameConfig.zen((cfg.level ?? 0) + 1))),
+          );
         });
         return;
       }
@@ -781,6 +857,9 @@ class _GameScreenState extends State<GameScreen> {
     final w = MediaQuery.sizeOf(context).width;
     final compact = w < 430;
     final simple = prog.simpleMode;
+    final contentWidth = w <= 860
+        ? w
+        : (860 + (w - 860) * .29).clamp(860.0, 1080.0);
     final btnSize = simple
         ? (w / 5.2).clamp(60.0, 80.0)
         : (w / 6.4).clamp(44.0, 62.0);
@@ -808,55 +887,82 @@ class _GameScreenState extends State<GameScreen> {
             body: Stack(
               children: [
                 Positioned.fill(
-                  child: Backdrop(
-                    top: cfg.tableTop,
-                    bottom: cfg.tableBottom,
-                    accent: cfg.accent,
-                    pattern: cfg.pattern,
-                    animate: !prog.powerSave,
-                  ),
+                  child: !simple
+                      ? cfg.scenery
+                      : Backdrop(
+                          top: cfg.tableTop,
+                          bottom: cfg.tableBottom,
+                          accent: cfg.accent,
+                          pattern: cfg.pattern,
+                          animate: !prog.powerSave,
+                        ),
                 ),
                 SafeArea(
-                  child: Column(
-                    children: [
-                      _topBar(compact),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, cons) {
-                            _ensureGame(cons.biggest);
-                            final c = _c;
-                            if (c == null) return const SizedBox();
-                            return Stack(
-                              children: [
-                                Positioned.fill(
-                                  // Yakınlaştırınca taşlar üst/alt çubukların üstüne taşmasın
-                                  child: ClipRect(
-                                    child: Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: compact ? 0 : 8,
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: contentWidth),
+                      child: Column(
+                        children: [
+                          _topBar(compact),
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (context, cons) {
+                                _ensureGame(cons.biggest);
+                                final c = _c;
+                                if (c == null) return const SizedBox();
+                                return Stack(
+                                  children: [
+                                    if (!simple)
+                                      Positioned.fill(
+                                        left: 8,
+                                        right: 8,
+                                        top: 6,
+                                        bottom: 6,
+                                        child: IgnorePointer(
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: const Color(0x6400150E),
+                                              borderRadius:
+                                                  BorderRadius.circular(19),
+                                              border: Border.all(
+                                                color: const Color(0x65E5BD70),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                      child: BoardView(
-                                        controller: c,
-                                        palette: cfg.palette,
-                                        dimBlocked: prog.dim,
-                                        cornerIndex: prog.cornerIndex,
+                                    Positioned.fill(
+                                      // Yakınlaştırınca taşlar üst/alt çubukların üstüne taşmasın
+                                      child: ClipRect(
+                                        child: Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: compact ? 0 : 8,
+                                          ),
+                                          child: BoardView(
+                                            controller: c,
+                                            palette: cfg.palette,
+                                            dimBlocked: prog.dim,
+                                            cornerIndex: prog.cornerIndex,
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                                Positioned(
-                                  right: 6,
-                                  top: 4,
-                                  child: _viewControls(c),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
+                                    Positioned(
+                                      right: 6,
+                                      top: 4,
+                                      child: _viewControls(c),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                          if (adventure && !simple) _powerBar(compact),
+                          _bottomBar(btnSize),
+                        ],
                       ),
-                      if (adventure && !simple) _powerBar(compact),
-                      _bottomBar(btnSize),
-                    ],
+                    ),
                   ),
                 ),
                 if (_tutorial) _tutorialBanner(),
@@ -929,7 +1035,8 @@ class _GameScreenState extends State<GameScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white,
+                        color: jadeIvory,
+                        fontFamily: 'Fraunces',
                         fontSize: compact ? 17 : 21,
                         fontWeight: FontWeight.w900,
                       ),
@@ -940,7 +1047,7 @@ class _GameScreenState extends State<GameScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: Color(cfg.accent),
+                          color: jadeGold,
                           fontSize: compact ? 11 : 13,
                           fontWeight: FontWeight.w800,
                         ),

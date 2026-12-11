@@ -88,9 +88,11 @@ class SceneSpec {
 
 const scenePatterns = 6;
 
+int sceneStage(int level) => ((level - 1) % levelsPerChapter) ~/ 5;
+
 SceneSpec sceneFor(int level) {
   final ch = chapterOf(level);
-  final variant = ((level - 1) % levelsPerChapter) ~/ 5; // 0..3
+  final variant = sceneStage(level);
   int shift(int argb, double deg, double light) {
     final c = argb;
     final r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;

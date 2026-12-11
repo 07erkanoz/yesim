@@ -301,9 +301,17 @@ void paint3d(Canvas canvas, Size size, BoardController c, TileArt a, double dim,
       canvas.drawCircle(p, _edge(top) * 0.04, Paint()..color = const Color(0xFFFFD54F));
     }
     if (c.game.selected == i) {
-      _glowPath(canvas, topPath, const Color(0xFFFFC94A), 0.7 + 0.3 * pulse);
+      final center = _centroid(top);
+      paintSelectionCorners(
+        canvas,
+        [for (final corner in top) Offset.lerp(corner, center, 0.12)!],
+        math.max(1.4, cam.k * 4),
+      );
     } else if (v.hint) {
-      _glowPath(canvas, topPath, const Color(0xFF9BF0D4), 0.6 + 0.4 * pulse);
+      canvas.drawPath(topPath, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.4, cam.k * 4)
+        ..color = const Color(0xFF66DDB1));
     } else if (c.hovered == i) {
       canvas.drawPath(topPath, Paint()..color = const Color(0x18FFFFFF));
     }
@@ -315,6 +323,24 @@ void paint3d(Canvas canvas, Size size, BoardController c, TileArt a, double dim,
   }
   c.quads3d = quads;
   c.order3d = order;
+}
+
+void paintSelectionCorners(Canvas canvas, List<Offset> corners, double width) {
+  final path = Path();
+  for (var i = 0; i < corners.length; i++) {
+    final corner = corners[i];
+    final start = Offset.lerp(corner, corners[(i + 3) % 4], 0.18)!;
+    final end = Offset.lerp(corner, corners[(i + 1) % 4], 0.18)!;
+    path.moveTo(start.dx, start.dy);
+    path.lineTo(corner.dx, corner.dy);
+    path.lineTo(end.dx, end.dy);
+  }
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  canvas.drawPath(path, stroke..strokeWidth = width * 1.7..color = const Color(0xFF73511D));
+  canvas.drawPath(path, stroke..strokeWidth = width..color = const Color(0xFFFFDD7E));
 }
 
 /// Taşın yuvarlak köşeli taban çizgisi (saat yönünde), tahta biriminde.

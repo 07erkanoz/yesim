@@ -338,11 +338,13 @@ class _BoardPainter extends CustomPainter {
         canvas.restore();
       }
       if (c.game.selected == i) {
-        _glow(canvas, top, const Color(0xFFFFC94A), 0.7 + 0.3 * pulse);
-        canvas.drawRRect(top, Paint()..color = const Color(0x22FFD54F));
+        final edge = faceRect.deflate(5);
+        paintSelectionCorners(canvas, [edge.topLeft, edge.topRight, edge.bottomRight, edge.bottomLeft], 4);
       } else if (v.hint) {
-        _glow(canvas, top.inflate(2), const Color(0xFF9BF0D4), 0.75 + 0.25 * pulse);
-        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(155, 240, 212, 0.18 + 0.12 * pulse));
+        canvas.drawRRect(top.deflate(2), Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4
+          ..color = const Color(0xFF66DDB1));
       } else if (c.hovered == i) {
         canvas.drawRRect(top, Paint()..color = const Color(0x18FFFFFF));
       }

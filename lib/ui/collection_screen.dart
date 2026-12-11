@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/levels.dart';
 import '../state/progress.dart';
 import 'tile_art.dart';
+import 'jade_style.dart';
 import 'tile_preview.dart';
 import 'widgets.dart';
 
@@ -154,7 +155,16 @@ class _CollectionScreenState extends State<CollectionScreen> {
         ),
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(children: [
-          Container(width: 16, height: 16, decoration: BoxDecoration(color: Color(t.accent), shape: BoxShape.circle)),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.asset(
+              ChapterScenery.artwork(tableThemes.indexOf(t)),
+              width: 50,
+              height: 42,
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(unlocked ? t.name : '${t.name} · ${u?.level}. bölümde',

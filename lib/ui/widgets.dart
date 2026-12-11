@@ -120,9 +120,10 @@ class _PressableButtonState extends State<PressableButton> {
 class Backdrop extends StatefulWidget {
   final int top, bottom, accent;
   final bool animate;
+  final bool quiet;
   final int pattern;
   const Backdrop(
-      {super.key, this.top = 0xFF14483F, this.bottom = 0xFF061B19, this.accent = 0xFF3FB89A, this.animate = true, this.pattern = 0});
+      {super.key, this.top = 0xFF14483F, this.bottom = 0xFF061B19, this.accent = 0xFF3FB89A, this.animate = true, this.quiet = false, this.pattern = 0});
 
   /// Bölümün sahnesi (durak rengi + desen; her 5 bölümde değişir).
   factory Backdrop.scene(int level, {bool animate = true}) {
@@ -136,13 +137,19 @@ class Backdrop extends StatefulWidget {
 
 class _BackdropState extends State<Backdrop> with SingleTickerProviderStateMixin {
   late final AnimationController _a =
-      AnimationController(vsync: this, duration: const Duration(seconds: 16))..repeat(reverse: true);
+      AnimationController(vsync: this, duration: const Duration(seconds: 16));
   late _BackdropArt _art = _BackdropArt(widget.top, widget.bottom, widget.accent, widget.pattern);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) _a.repeat(reverse: true);
+  }
 
   @override
   void didUpdateWidget(Backdrop old) {
     super.didUpdateWidget(old);
-    if (old.top != widget.top || old.accent != widget.accent || old.pattern != widget.pattern) {
+    if (old.top != widget.top || old.bottom != widget.bottom || old.accent != widget.accent || old.pattern != widget.pattern) {
       _art.dispose();
       _art = _BackdropArt(widget.top, widget.bottom, widget.accent, widget.pattern);
     }
@@ -163,7 +170,7 @@ class _BackdropState extends State<Backdrop> with SingleTickerProviderStateMixin
     return AnimatedBuilder(
       animation: _a,
       builder: (_, _) => CustomPaint(
-          painter: _BackdropPainter(Curves.easeInOut.transform(_a.value), _art, _clock.elapsedMicroseconds / 1e6)),
+          painter: _BackdropPainter(Curves.easeInOut.transform(_a.value), _art, _clock.elapsedMicroseconds / 1e6, widget.quiet)),
     );
   }
 }
@@ -362,7 +369,8 @@ class _BackdropPainter extends CustomPainter {
   final double t;
   final _BackdropArt art;
   final double secs;
-  _BackdropPainter(this.t, this.art, this.secs);
+  final bool quiet;
+  _BackdropPainter(this.t, this.art, this.secs, this.quiet);
 
   static final _p = Paint()..filterQuality = FilterQuality.medium;
 
@@ -375,15 +383,27 @@ class _BackdropPainter extends CustomPainter {
     _img(canvas, art.base, all);
     canvas.drawPicture(art.pattern(size));
     final d = size.longestSide;
+    if (quiet) {
+      canvas.drawRect(
+        all,
+        Paint()
+          ..shader = ui.Gradient.radial(
+            Offset(size.width * .3, size.height * .12),
+            d * .65,
+            [Color(art.accent).withValues(alpha: .16), const Color(0x00000000)],
+          ),
+      );
+    } else {
     _img(canvas, art.glowJade, Rect.fromCircle(
         center: Offset(size.width * (0.25 + 0.35 * t), size.height * (0.3 - 0.1 * t)), radius: d * 0.6));
     _img(canvas, art.glowGold, Rect.fromCircle(
         center: Offset(size.width * (0.85 - 0.25 * t), size.height * (0.85 + 0.05 * t)), radius: d * 0.3));
+    }
     // Ateş böcekleri: yavaşça süzülen, yanıp sönen ışık noktaları.
     final fp = Paint()
       ..filterQuality = FilterQuality.medium
       ..blendMode = BlendMode.plus;
-    for (var k = 0; k < 26; k++) {
+    for (var k = 0; k < (quiet ? 0 : 26); k++) {
       final h1 = (k * 0.6180339887) % 1, h2 = (k * 0.7548776662) % 1, h3 = (k * 0.5698402910) % 1;
       final sp = 0.015 + h3 * 0.025;
       final x = (h1 + secs * sp * (h2 > 0.5 ? 1 : -1) + 0.04 * math.sin(secs * 0.7 + k)) % 1;
@@ -398,7 +418,7 @@ class _BackdropPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BackdropPainter old) => old.secs != secs;
+  bool shouldRepaint(_BackdropPainter old) => old.art != art || old.secs != secs || old.quiet != quiet;
 }
 
 /// Yumuşak solma + hafif büyüme ile sayfa geçişi.
@@ -518,6 +538,7 @@ class BigButton extends StatefulWidget {
   final bool locked;
   final String? lockText;
   final bool glow;
+  final bool compact;
   const BigButton({
     super.key,
     required this.label,
@@ -528,6 +549,7 @@ class BigButton extends StatefulWidget {
     this.locked = false,
     this.lockText,
     this.glow = false,
+    this.compact = false,
   });
 
   @override
@@ -556,11 +578,12 @@ class _BigButtonState extends State<BigButton> with SingleTickerProviderStateMix
     // Tek palet: ana düğme dolu yeşim/durak rengi + altın çerçeve; diğerleri
     // koyu yeşim cam + renkli simge diski.
     final primary = widget.glow && !widget.locked;
+    final compact = widget.compact;
     final col = widget.locked
         ? const Color(0xFF3A4548)
         : primary
             ? Color.lerp(widget.color, const Color(0xFF0E4A3B), 0.25)!
-            : const Color(0xE60C2E28);
+            : compact ? const Color(0xED103428) : const Color(0xE60C2E28);
     final dark = widget.locked ? const Color(0xFF1E2426) : Color.lerp(primary ? col : const Color(0xFF0C2E28), Colors.black, 0.45)!;
     final disk = widget.locked ? const Color(0xFF55605F) : (primary ? Colors.white.withValues(alpha: 0.18) : widget.color);
     return GestureDetector(
@@ -577,14 +600,16 @@ class _BigButtonState extends State<BigButton> with SingleTickerProviderStateMix
         child: AnimatedBuilder(
           animation: _shine,
           builder: (_, child) => Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 18, 14),
+            padding: compact
+                ? const EdgeInsets.fromLTRB(13, 7, 12, 7)
+                : const EdgeInsets.fromLTRB(16, 14, 18, 14),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(compact ? 13 : 22),
               color: col,
               border: Border.all(
-                  color: primary ? const Color(0xFFE2A93B) : const Color(0x55FFD98A), width: primary ? 2 : 1.2),
+                  color: primary ? const Color(0xFFE2A93B) : const Color(0x66FFD98A), width: primary ? 2 : 1.2),
               boxShadow: [
-                BoxShadow(color: dark, offset: Offset(0, _down ? 2 : 5)),
+                BoxShadow(color: dark, offset: Offset(0, _down ? 2 : compact ? 2 : 5)),
                 if (primary)
                   BoxShadow(
                       color: const Color(0xFFE2A93B).withValues(alpha: 0.25 + 0.2 * (0.5 + 0.5 * _sin(_shine.value))),
@@ -595,26 +620,28 @@ class _BigButtonState extends State<BigButton> with SingleTickerProviderStateMix
           ),
           child: Row(children: [
             Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
+              width: compact ? 30 : 44,
+              height: compact ? 32 : 44,
+              decoration: compact ? null : BoxDecoration(
                 color: disk,
                 shape: BoxShape.circle,
                 border: Border.all(color: const Color(0x66FFD98A)),
               ),
-              child: Icon(widget.locked ? Icons.lock_rounded : widget.icon, color: Colors.white, size: 26),
+              child: Icon(widget.locked ? Icons.lock_rounded : widget.icon,
+                  color: compact ? const Color(0xFFF4D89B) : Colors.white, size: compact ? 23 : 26),
             ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(widget.label,
-                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                    style: TextStyle(color: compact ? const Color(0xFFFFF0CC) : Colors.white,
+                        fontFamily: compact ? 'Fraunces' : null, fontSize: compact ? 16 : 20, fontWeight: FontWeight.w900)),
                 if (widget.sublabel != null || (widget.locked && widget.lockText != null))
                   Text(widget.locked ? widget.lockText! : widget.sublabel!,
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13, fontWeight: FontWeight.w600)),
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: compact ? 11 : 13, fontWeight: FontWeight.w600)),
               ]),
             ),
-            Icon(Icons.chevron_right_rounded, color: Colors.white.withValues(alpha: 0.8), size: 30),
+            Icon(Icons.chevron_right_rounded, color: const Color(0xFFF4D89B), size: compact ? 23 : 30),
           ]),
         ),
       ),
