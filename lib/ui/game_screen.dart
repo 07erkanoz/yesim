@@ -24,6 +24,8 @@ import 'widgets.dart';
 
 enum GameMode { adventure, free, daily, zen }
 
+enum _ViewAction { toggle3d, zoomIn, zoomOut, fit }
+
 /// Bir oyunun başlatılma ayarları.
 class GameConfig {
   final GameMode mode;
@@ -356,6 +358,13 @@ class _GameScreenState extends State<GameScreen> {
     _c!.onThaw = () => questBump('ice');
     _c!.setMode3d(prog.view3d);
     _applyTalents();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted)
+        setState(
+          () => _showIntro =
+              resume == null && (adventure || cfg.mode == GameMode.daily),
+        );
+    });
     if (resume != null) {
       final c = _c!;
       c.elapsed = (resume['elapsed'] as num?)?.toDouble() ?? 0;
@@ -363,12 +372,6 @@ class _GameScreenState extends State<GameScreen> {
       c.shufflesUsed = resume['shuffles'] as int? ?? 0;
       _freeHints = resume['freeHints'] as int? ?? _freeHints;
     } else {
-      if (adventure || cfg.mode == GameMode.daily) {
-        // Yerleşim sırasında kuruldu; kartı bir sonraki karede göster.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _showIntro = true);
-        });
-      }
       if (adventure && cfg.level == 1 && prog.completed == 0) {
         _tutorialStep = 0;
         Future<void>.delayed(
@@ -429,7 +432,7 @@ class _GameScreenState extends State<GameScreen> {
   Widget _giftBannerView() => Positioned(
     left: 0,
     right: 0,
-    top: MediaQuery.paddingOf(context).top + 64,
+    top: MediaQuery.paddingOf(context).top + 54,
     child: IgnorePointer(
       child: Center(
         child: PopIn(
@@ -854,15 +857,7 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final w = MediaQuery.sizeOf(context).width;
-    final compact = w < 430;
     final simple = prog.simpleMode;
-    final contentWidth = w <= 860
-        ? w
-        : (860 + (w - 860) * .29).clamp(860.0, 1080.0);
-    final btnSize = simple
-        ? (w / 5.2).clamp(60.0, 80.0)
-        : (w / 6.4).clamp(44.0, 62.0);
     return Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.keyZ, control: true): _Undo(),
@@ -898,71 +893,38 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                 ),
                 SafeArea(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: contentWidth),
-                      child: Column(
+                  child: LayoutBuilder(
+                    builder: (context, bounds) {
+                      final sideTools =
+                          bounds.maxWidth >= 700 &&
+                          bounds.maxWidth >= bounds.maxHeight * 1.5;
+                      return Column(
                         children: [
-                          _topBar(compact),
+                          _topBar(bounds.maxWidth),
                           Expanded(
-                            child: LayoutBuilder(
-                              builder: (context, cons) {
-                                _ensureGame(cons.biggest);
-                                final c = _c;
-                                if (c == null) return const SizedBox();
-                                return Stack(
-                                  children: [
-                                    if (!simple)
-                                      Positioned.fill(
-                                        left: 8,
-                                        right: 8,
-                                        top: 6,
-                                        bottom: 6,
-                                        child: IgnorePointer(
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: const Color(0x6400150E),
-                                              borderRadius:
-                                                  BorderRadius.circular(19),
-                                              border: Border.all(
-                                                color: const Color(0x65E5BD70),
-                                              ),
-                                            ),
+                            child: sideTools
+                                ? Row(
+                                    children: [
+                                      Expanded(child: _playfield()),
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 6,
+                                        ),
+                                        child: LayoutBuilder(
+                                          builder: (_, area) => _boardToolbar(
+                                            area.maxHeight,
+                                            vertical: true,
                                           ),
                                         ),
                                       ),
-                                    Positioned.fill(
-                                      // Yakınlaştırınca taşlar üst/alt çubukların üstüne taşmasın
-                                      child: ClipRect(
-                                        child: Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: compact ? 0 : 8,
-                                          ),
-                                          child: BoardView(
-                                            controller: c,
-                                            palette: cfg.palette,
-                                            dimBlocked: prog.dim,
-                                            cornerIndex: prog.cornerIndex,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      right: 6,
-                                      top: 4,
-                                      child: _viewControls(c),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
+                                    ],
+                                  )
+                                : _playfield(),
                           ),
-                          if (adventure && !simple) _powerBar(compact),
-                          _bottomBar(btnSize),
+                          if (!sideTools) _boardToolbar(bounds.maxWidth),
                         ],
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
                 if (_tutorial) _tutorialBanner(),
@@ -1008,296 +970,364 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _topBar(bool compact) {
+  Widget _playfield() {
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        _ensureGame(bounds.biggest);
+        final c = _c;
+        if (c == null) return const SizedBox.shrink();
+        return ClipRect(
+          child: BoardView(
+            controller: c,
+            palette: cfg.palette,
+            dimBlocked: prog.dim,
+            cornerIndex: prog.cornerIndex,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _topBar(double width) {
     final c = _c;
     final remaining = c?.board.remaining ?? cfg.layout.size;
     final total = c?.board.size ?? cfg.layout.size;
     final pairs = c == null ? 0 : c.board.availableMoves().length;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(compact ? 2 : 10, 4, compact ? 8 : 14, 2),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+    final wide = width >= 620;
+    final showSubtitle = cfg.subtitle.isNotEmpty;
+    final title = Text(
+      cfg.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: jadeIvory,
+        fontFamily: 'Fraunces',
+        fontSize: wide ? 19 : 16,
+        fontWeight: FontWeight.w800,
+        height: 1.05,
+      ),
+    );
+    final subtitle = Text(
+      cfg.subtitle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: jadeGold,
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final timed = _limit;
+    final elapsed = c?.elapsed ?? 0;
+    final time = timed == null ? elapsed : (timed - elapsed).clamp(0.0, 9999.0);
+    final timeColor = c != null && c.timeFrozen
+        ? const Color(0xFF91DAF7)
+        : timed != null && time < 15
+        ? const Color(0xFFFFADA1)
+        : jadeIvory;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                visualDensity: VisualDensity.compact,
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      cfg.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: jadeIvory,
-                        fontFamily: 'Fraunces',
-                        fontSize: compact ? 17 : 21,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    if (cfg.subtitle.isNotEmpty)
-                      Text(
-                        cfg.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: jadeGold,
-                          fontSize: compact ? 11 : 13,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (!prog.simpleMode) ...[
-                _chip(Icons.link_rounded, '$pairs', compact),
-                SizedBox(width: compact ? 4 : 8),
-              ],
-              if (zen)
-                _chip(Icons.spa_rounded, '${prog.zenBoards}', compact)
-              else if (_limit != null)
-                _chip(
-                  Icons.hourglass_bottom_rounded,
-                  _fmt(
-                    ((_limit! - (c?.elapsed ?? 0)).clamp(0, 9999)).toDouble(),
-                  ),
-                  compact,
-                  tint: c != null && c.timeFrozen
-                      ? const Color(0xFF5EC8F2)
-                      : (_limit! - (c?.elapsed ?? 0) < 15
-                            ? const Color(0xFFB3362C)
-                            : const Color(0xFFB8862E)),
-                )
-              else
-                _chip(
-                  c != null && c.timeFrozen
-                      ? Icons.hourglass_top_rounded
-                      : Icons.timer_outlined,
-                  _fmt(c?.elapsed ?? 0),
-                  compact,
-                  tint: c != null && c.timeFrozen
-                      ? const Color(0xFF5EC8F2)
-                      : null,
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: total == 0 ? 0.0 : 1 - remaining / total),
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeOutCubic,
-              builder: (_, v, _) => Stack(
+              Row(
                 children: [
-                  Container(
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: Colors.white12,
-                      borderRadius: BorderRadius.circular(3),
+                  IconButton(
+                    tooltip: 'Geri dön',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: jadeIvory,
+                      size: 21,
                     ),
                   ),
-                  FractionallySizedBox(
-                    widthFactor: v.clamp(0.0, 1.0),
-                    child: Container(
-                      height: 6,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(3),
-                        gradient: LinearGradient(
-                          colors: [Color(cfg.accent), const Color(0xFFFFD98A)],
-                        ),
-                      ),
-                    ),
+                  Expanded(
+                    child: wide
+                        ? Row(
+                            children: [
+                              Flexible(child: title),
+                              if (showSubtitle) ...[
+                                const SizedBox(width: 12),
+                                Flexible(child: subtitle),
+                              ],
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [title, if (showSubtitle) subtitle],
+                          ),
                   ),
+                  if (!prog.simpleMode)
+                    _chip(
+                      Icons.link_rounded,
+                      '$pairs',
+                      label: 'Eşleşebilen çift',
+                    ),
+                  const SizedBox(width: 6),
+                  if (zen)
+                    _chip(
+                      Icons.spa_rounded,
+                      '${prog.zenBoards}',
+                      label: 'Tamamlanan tahtalar',
+                    )
+                  else
+                    _chip(
+                      timed != null || (c?.timeFrozen ?? false)
+                          ? Icons.hourglass_top_rounded
+                          : Icons.timer_outlined,
+                      _fmt(time),
+                      label: timed == null ? 'Geçen süre' : 'Kalan süre',
+                      color: timeColor,
+                    ),
+                  _viewMenu(c),
                 ],
               ),
-            ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: total == 0 ? 0.0 : 1 - remaining / total),
+                  duration: const Duration(milliseconds: 320),
+                  builder: (_, value, _) => ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: value.clamp(0.0, 1.0),
+                      minHeight: 2,
+                      backgroundColor: Colors.white12,
+                      color: Color.lerp(Color(cfg.accent), jadeGold, .35),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _chip(
     IconData icon,
-    String value,
-    bool compact, {
-    Color? tint,
-  }) => AnimatedContainer(
-    duration: const Duration(milliseconds: 400),
-    padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: 5),
-    decoration: BoxDecoration(
-      color:
-          tint?.withValues(alpha: 0.45) ?? Colors.white.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: compact ? 15 : 18, color: Colors.white70),
-        const SizedBox(width: 4),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 320),
-          transitionBuilder: (child, anim) => FadeTransition(
-            opacity: anim,
-            child: SlideTransition(
-              position: Tween(begin: const Offset(0, -0.6), end: Offset.zero)
-                  .animate(
-                    CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
-                  ),
-              child: child,
-            ),
-          ),
-          child: Text(
-            value,
-            key: ValueKey(value),
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: compact ? 13 : 15,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+    String value, {
+    required String label,
+    Color color = jadeIvory,
+  }) {
+    return Tooltip(
+      message: label,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xB20D221A),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white12),
         ),
-      ],
-    ),
-  );
-
-  /// Görünüm denetimleri: 3B aç/kapa, yakınlaş, uzaklaş, sığdır.
-  Widget _viewControls(BoardController c) {
-    Widget btn(
-      IconData icon,
-      String tip,
-      VoidCallback onTap, {
-      bool on = false,
-    }) => Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Tooltip(
-        message: tip,
-        child: Material(
-          color: on ? const Color(0xFFE2A93B) : const Color(0xCC0C2E28),
-          shape: CircleBorder(
-            side: BorderSide(
-              color: on ? Colors.white : const Color(0x66FFD98A),
-            ),
-          ),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () {
-              onTap();
-              setState(() {});
-            },
-            child: SizedBox(
-              width: 38,
-              height: 38,
-              child: Icon(
-                icon,
-                size: 21,
-                color: on ? const Color(0xFF16233A) : Colors.white,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return AnimatedBuilder(
-      animation: c,
-      builder: (_, _) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          btn(Icons.view_in_ar_rounded, '3B görünüm', () {
-            prog.update((p) => p.view3d = !p.view3d);
-            c.setMode3d(prog.view3d);
-          }, on: c.mode3d),
-          btn(Icons.zoom_in_rounded, 'Yakınlaş', () => c.zoomStep(1.35)),
-          btn(Icons.zoom_out_rounded, 'Uzaklaş', () => c.zoomStep(1 / 1.35)),
-          AnimatedOpacity(
-            opacity: c.zoomed || (c.mode3d && c.yaw.abs() > 0.05) ? 1 : 0,
-            duration: const Duration(milliseconds: 250),
-            child: IgnorePointer(
-              ignoring: !(c.zoomed || (c.mode3d && c.yaw.abs() > 0.05)),
-              child: btn(Icons.fit_screen_rounded, 'Sığdır', () {
-                c.resetZoom();
-                c.resetOrbit();
-              }),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _powerBar(bool compact) {
-    final list = [
-      for (final d in powers)
-        if (prog.powerUnlocked(d.id)) d,
-    ];
-    if (list.isEmpty) return const SizedBox(height: 4);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6, top: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          for (var i = 0; i < list.length; i++)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: PopIn(
-                delay: Duration(milliseconds: 200 + i * 80),
-                child: PowerButton(
-                  def: list[i],
-                  count: prog.power(list[i].id),
-                  size: compact ? 44 : 50,
-                  onTap: () => _usePower(list[i]),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 4),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: color,
                 ),
               ),
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _bottomBar(double size) {
+  Widget _viewMenu(BoardController? c) {
+    return PopupMenuButton<_ViewAction>(
+      enabled: c != null,
+      tooltip: 'Tahta görünümü',
+      icon: Icon(
+        Icons.view_in_ar_rounded,
+        color: c?.mode3d ?? false ? jadeGold : jadeIvory,
+        size: 22,
+      ),
+      onSelected: (action) {
+        if (c == null) return;
+        switch (action) {
+          case _ViewAction.toggle3d:
+            prog.update((p) => p.view3d = !c.mode3d);
+            c.setMode3d(prog.view3d);
+          case _ViewAction.zoomIn:
+            c.zoomStep(1.35);
+          case _ViewAction.zoomOut:
+            c.zoomStep(1 / 1.35);
+          case _ViewAction.fit:
+            c.resetZoom();
+            c.resetOrbit();
+        }
+        setState(() {});
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: _ViewAction.toggle3d,
+          child: Text(c?.mode3d ?? false ? '2B görünüm' : '3B görünüm'),
+        ),
+        const PopupMenuItem(value: _ViewAction.zoomIn, child: Text('Yakınlaş')),
+        const PopupMenuItem(value: _ViewAction.zoomOut, child: Text('Uzaklaş')),
+        const PopupMenuItem(
+          value: _ViewAction.fit,
+          child: Text('Tahtayı sığdır'),
+        ),
+      ],
+    );
+  }
+
+  Widget _boardToolbar(double span, {bool vertical = false}) {
     final c = _c;
+    final unlockedPowers = [
+      if (adventure && !prog.simpleMode)
+        for (final power in powers)
+          if (prog.powerUnlocked(power.id)) power,
+    ];
+    final slotWidth = !vertical && span < 360 ? 48.0 : 55.0;
+    final height = prog.simpleMode ? 58.0 : 48.0;
+    final inlinePowers =
+        span >=
+        (4 + unlockedPowers.length) * (vertical ? height : slotWidth) + 28;
+    final direction = vertical ? Axis.vertical : Axis.horizontal;
+    Widget tool(
+      String label,
+      IconData icon,
+      VoidCallback? onTap, {
+      bool locked = false,
+      int? count,
+      String? tooltip,
+      Color tone = jadeIvory,
+    }) => _BoardTool(
+      label: label,
+      icon: locked ? Icons.lock_outline_rounded : icon,
+      onTap: onTap,
+      count: count,
+      width: slotWidth,
+      height: height,
+      tone: tone,
+      tooltip: tooltip,
+    );
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          PressableButton(
-            icon: Icons.undo_rounded,
-            label: 'Geri al',
-            size: size,
-            onTap: c != null && c.game.canUndo ? () => setState(c.undo) : null,
+      padding: const EdgeInsets.only(top: 2, bottom: 4),
+      child: Material(
+        color: const Color(0xF2122920),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(13),
+          side: const BorderSide(color: Color(0x437AA488)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: vertical
+              ? const EdgeInsets.symmetric(vertical: 3)
+              : const EdgeInsets.symmetric(horizontal: 3),
+          child: SingleChildScrollView(
+            scrollDirection: direction,
+            child: Flex(
+              direction: direction,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                tool(
+                  'Geri al',
+                  Icons.undo_rounded,
+                  c != null && c.game.canUndo ? () => setState(c.undo) : null,
+                ),
+                tool(
+                  'İpucu',
+                  Icons.lightbulb_outline_rounded,
+                  c == null ? null : _useHint,
+                  locked: _hintLocked,
+                  count: adventure && !_hintLocked ? prog.hints : null,
+                ),
+                tool(
+                  'Karıştır',
+                  Icons.shuffle_rounded,
+                  c == null ? null : _useShuffle,
+                  locked: _shuffleLocked,
+                  count: adventure && !_shuffleLocked ? prog.shuffles : null,
+                ),
+                tool(
+                  adventure ? 'Baştan' : 'Yeni',
+                  adventure ? Icons.replay_rounded : Icons.add_rounded,
+                  c == null ? null : _restart,
+                ),
+                if (unlockedPowers.isNotEmpty) ...[
+                  if (vertical)
+                    const SizedBox(
+                      width: 30,
+                      child: Divider(height: 12, color: Color(0x457AA488)),
+                    )
+                  else
+                    const SizedBox(
+                      height: 24,
+                      child: VerticalDivider(
+                        width: 12,
+                        color: Color(0x457AA488),
+                      ),
+                    ),
+                  if (inlinePowers)
+                    for (final power in unlockedPowers)
+                      tool(
+                        power.name,
+                        power.icon,
+                        c == null ? null : () => _usePower(power),
+                        count: prog.power(power.id),
+                        tooltip: '${power.name} · ${power.description}',
+                        tone: Color.lerp(power.color, jadeIvory, .45)!,
+                      )
+                  else
+                    PopupMenuButton<PowerDef>(
+                      enabled: c != null,
+                      tooltip: 'Güçler',
+                      padding: EdgeInsets.zero,
+                      onSelected: _usePower,
+                      itemBuilder: (_) => [
+                        for (final power in unlockedPowers)
+                          PopupMenuItem(
+                            value: power,
+                            child: Row(
+                              children: [
+                                Icon(power.icon, color: power.color, size: 21),
+                                const SizedBox(width: 10),
+                                Text('${power.name} · ${prog.power(power.id)}'),
+                              ],
+                            ),
+                          ),
+                      ],
+                      child: SizedBox(
+                        width: slotWidth,
+                        height: height,
+                        child: const Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.bolt_rounded, size: 21, color: jadeGold),
+                            Text(
+                              'Güçler',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: jadeIvory,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
           ),
-          PressableButton(
-            icon: Icons.lightbulb_rounded,
-            label: 'İpucu',
-            size: size,
-            locked: _hintLocked,
-            badge: adventure && !_hintLocked ? prog.hints : null,
-            onTap: c == null ? null : _useHint,
-          ),
-          PressableButton(
-            icon: Icons.shuffle_rounded,
-            label: 'Karıştır',
-            size: size,
-            locked: _shuffleLocked,
-            badge: adventure && !_shuffleLocked ? prog.shuffles : null,
-            onTap: c == null ? null : _useShuffle,
-          ),
-          PressableButton(
-            icon: adventure ? Icons.replay_rounded : Icons.add_rounded,
-            label: adventure ? 'Baştan' : 'Yeni',
-            size: size,
-            onTap: _restart,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1313,7 +1343,7 @@ class _GameScreenState extends State<GameScreen> {
     return Positioned(
       left: 16,
       right: 16,
-      top: MediaQuery.paddingOf(context).top + 70,
+      top: MediaQuery.paddingOf(context).top + 54,
       child: IgnorePointer(
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 400),
@@ -1707,4 +1737,90 @@ class _Shuffle extends Intent {
 
 class _Back extends Intent {
   const _Back();
+}
+
+class _BoardTool extends StatelessWidget {
+  final String label;
+  final String? tooltip;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final int? count;
+  final double width;
+  final double height;
+  final Color tone;
+
+  const _BoardTool({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    required this.width,
+    required this.height,
+    required this.tone,
+    this.count,
+    this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = onTap == null ? tone.withValues(alpha: .42) : tone;
+    return Tooltip(
+      message: tooltip ?? label,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(icon, size: height > 50 ? 26 : 21, color: color),
+                  if (count != null)
+                    Positioned(
+                      left: 15,
+                      top: -3,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF405443),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: Text(
+                            count! > 0 ? '$count' : '+',
+                            style: const TextStyle(
+                              color: jadeIvory,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: height > 50 ? 12 : 10,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

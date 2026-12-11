@@ -104,10 +104,12 @@ Cam3D buildCam(BoardController c, Size size) {
       }
     }
   }
-  final fit = math.min(size.width / (bx1 - bx0), size.height / (by1 - by0)) * 0.98;
-  // Taşlar fazla büyümesin (küçük tahtalar)
-  final maxK = math.min(size.shortestSide / 4.2, 150.0) / kW;
-  cam.k = math.min(fit, maxK) * c.userZoom;
+  final pad = boardFitPadding(size);
+  final fit = math.min(
+    (size.width - 2 * pad) / (bx1 - bx0),
+    (size.height - 2 * pad) / (by1 - by0),
+  );
+  cam.k = math.min(fit, maxAutoFitScale(size)) * c.userZoom;
   cam.sx0 = size.width / 2 - cam.k * (bx0 + bx1) / 2 - c.userPan.dx * cam.k;
   cam.sy0 = size.height / 2 - cam.k * (by0 + by1) / 2 - c.userPan.dy * cam.k;
   return cam;

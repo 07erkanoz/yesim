@@ -14,6 +14,11 @@ import 'board_3d.dart' show hitTest3d;
 /// Tahta uzayı ölçüleri (taş genişliği 100 birim).
 const double kW = 100, kH = 130, kD = 18;
 
+double boardFitPadding(Size size) => math.min(12.0, size.shortestSide * .026);
+
+double maxAutoFitScale(Size size) =>
+    math.min(size.shortestSide / 3.6, 180.0) / kW;
+
 enum BoardEvent { won, stuck, matched, changed }
 
 class Particle {
@@ -388,19 +393,15 @@ class BoardController extends ChangeNotifier {
 
   Rect _fitCamera(Rect content) {
     if (viewSize.isEmpty) return content;
-    final aspect = viewSize.width / viewSize.height;
-    var r = content.inflate(kW * 0.35);
-    // En fazla taş büyüklüğü: kısa kenarın ~1/5'i, en çok 150 px.
-    final maxTilePx = math.min(viewSize.shortestSide / 4.2, 150.0);
-    final minWidth = viewSize.width / maxTilePx * kW;
-    if (r.width < minWidth) r = Rect.fromCenter(center: r.center, width: minWidth, height: r.height);
-    // En-boy oranını görünüme uydur.
-    if (r.width / r.height < aspect) {
-      r = Rect.fromCenter(center: r.center, width: r.height * aspect, height: r.height);
-    } else {
-      r = Rect.fromCenter(center: r.center, width: r.width, height: r.width / aspect);
-    }
-    return r;
+    final padding = boardFitPadding(viewSize);
+    final horizontal = (viewSize.width - 2 * padding) / content.width;
+    final vertical = (viewSize.height - 2 * padding) / content.height;
+    final scale = math.min(math.min(horizontal, vertical), maxAutoFitScale(viewSize));
+    return Rect.fromCenter(
+      center: content.center,
+      width: viewSize.width / scale,
+      height: viewSize.height / scale,
+    );
   }
 
   void _maybeRefit() {
