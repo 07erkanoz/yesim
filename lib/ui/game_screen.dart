@@ -358,12 +358,14 @@ class _GameScreenState extends State<GameScreen> {
     if (resume != null) {
       game = Game.fromJson(resume['game'] as Map<String, dynamic>);
     } else {
-      final layout = cfg.layout.orientedFor(area.width / area.height);
+      final aspect = area.width / area.height;
+      final layout = aspect > 1.32 ? cfg.layout.orientedFor(aspect) : cfg.layout;
       game = Game.newGame(
         layout,
         cfg.seed,
         distinctGroups: cfg.distinctGroups,
         difficulty: cfg.difficulty,
+        trayMode: !prog.classicSolitaire,
       )..assignSpecials(cfg.rates);
     }
     _c = BoardController(game, onEvent: _onEvent);
@@ -866,6 +868,7 @@ class _GameScreenState extends State<GameScreen> {
           geometry: old.game.geo,
           distinctGroups: cfg.distinctGroups,
           difficulty: cfg.difficulty,
+          trayMode: !prog.classicSolitaire,
         )..assignSpecials(cfg.rates),
       );
       _applyTalents();
@@ -882,7 +885,6 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final simple = prog.simpleMode;
     return Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.keyZ, control: true): _Undo(),
@@ -906,28 +908,9 @@ class _GameScreenState extends State<GameScreen> {
           child: Scaffold(
             body: Stack(
               children: [
-                Positioned.fill(
-                  child: !simple
-                      ? cfg.scenery
-                      : Backdrop(
-                          top: cfg.tableTop,
-                          bottom: cfg.tableBottom,
-                          accent: cfg.accent,
-                          pattern: cfg.pattern,
-                          animate: !prog.powerSave,
-                        ),
-                ),
-                // Oyun sırasında taşlarla zemin kontrastını yükselten mat keçe katmanı
                 const Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          radius: 0.95,
-                          colors: [Color(0x2E041410), Color(0x5A020A08)],
-                        ),
-                      ),
-                    ),
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _VitaFeltTablePainter()),
                   ),
                 ),
                 SafeArea(
@@ -1221,7 +1204,7 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _topBar(double width) {
     final c = _c;
-    final remaining = c?.board.remaining ?? cfg.layout.size;
+    final remaining = c?.game.activeTiles ?? cfg.layout.size;
     final total = c?.board.size ?? cfg.layout.size;
     final pairs = c == null ? 0 : c.board.availableMoves().length;
     final wide = width >= 620;
@@ -1292,26 +1275,26 @@ class _GameScreenState extends State<GameScreen> {
                             children: [title, if (showSubtitle) subtitle],
                           ),
                   ),
+                  if (!zen) ...[
+                    _chip(
+                      Icons.workspace_premium_rounded,
+                      '${c?.score ?? 0}',
+                      label: 'Puan',
+                      color: const Color(0xFFFFE09E),
+                    ),
+                    const SizedBox(width: 5),
+                  ],
                   _chip(
                     Icons.apps_rounded,
                     '$remaining',
                     label: 'Kalan taş',
                   ),
                   const SizedBox(width: 5),
-                  if (!prog.simpleMode) ...[
+                  if (!prog.simpleMode && width >= 420) ...[
                     _chip(
                       Icons.link_rounded,
                       '$pairs',
-                      label: 'Eşleşebilen çift',
-                    ),
-                    const SizedBox(width: 5),
-                  ],
-                  if (!zen && !prog.simpleMode && width >= 430) ...[
-                    _chip(
-                      Icons.workspace_premium_rounded,
-                      '${c?.score ?? 0}',
-                      label: 'Puan',
-                      color: jadeGold,
+                      label: 'Açık çift',
                     ),
                     const SizedBox(width: 5),
                   ],
@@ -1366,9 +1349,9 @@ class _GameScreenState extends State<GameScreen> {
       message: label,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xB20D221A),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.white12),
+          color: const Color(0xCC43200F),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: const Color(0x88A96B36)),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
@@ -1477,10 +1460,10 @@ class _GameScreenState extends State<GameScreen> {
     return Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 4),
       child: Material(
-        color: const Color(0xF2122920),
+        color: const Color(0xF2462110),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(13),
-          side: const BorderSide(color: Color(0x437AA488)),
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xB3B2733B), width: 1.3),
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(
@@ -1598,9 +1581,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   static const _tutorialTexts = [
-    'Aynı iki taşı bul ve ikisine de dokun.',
-    'Harika! Yalnızca serbest taşlar seçilebilir: üstü boş ve sağı ya da solu açık olanlar.',
-    'Bir tane daha! Takılırsan ipucu ve geri al hep yanında.',
+    'Üstü açık taşlara dokunarak üstteki 5 gözlü ahşap yuvaya gönder; aynı iki taş yuvada buluşunca patlar!',
+    'Harika! Bir taşı kaldırınca altındaki katman açılır. Yuvada aynı anda en fazla 5 taş tutabilirsin.',
+    'Süper! Takılırsan Geri Al ve İpucu düğmeleri hep aşağıda.',
   ];
 
   Widget _tutorialBanner() {
@@ -1897,9 +1880,10 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _stuckCard() {
+    final trayFull = _c?.game.isTrayFull ?? false;
     return Positioned.fill(
       child: Container(
-        color: Colors.black.withValues(alpha: 0.4),
+        color: Colors.black.withValues(alpha: 0.45),
         alignment: Alignment.center,
         child: PopIn(
           child: Container(
@@ -1909,6 +1893,7 @@ class _GameScreenState extends State<GameScreen> {
             decoration: BoxDecoration(
               color: const Color(0xFFFFFBF0),
               borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: const Color(0xFFB2733B), width: 2),
               boxShadow: const [
                 BoxShadow(
                   blurRadius: 40,
@@ -1920,21 +1905,30 @@ class _GameScreenState extends State<GameScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.extension_off_rounded,
+                Icon(
+                  trayFull
+                      ? Icons.inventory_2_rounded
+                      : Icons.extension_off_rounded,
                   size: 52,
-                  color: Color(0xFF1F7A63),
+                  color: trayFull
+                      ? const Color(0xFFB3541E)
+                      : const Color(0xFF1F7A63),
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  'Hamle kalmadı',
-                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900),
+                Text(
+                  trayFull ? '5 taş yuvası doldu!' : 'Hamle kalmadı',
+                  style: const TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Çözülebilir son ana ücretsiz dönebilir ya da taşları karıştırabilirsin.',
+                Text(
+                  trayFull
+                      ? 'Üstteki 5 göz eşleşmeyen taşlarla doldu. Son hamleleri geri alıp farklı bir taş seçebilir ya da karıştırabilirsin.'
+                      : 'Çözülebilir son ana ücretsiz dönebilir ya da taşları karıştırabilirsin.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 15, color: Colors.black54),
+                  style: const TextStyle(fontSize: 15, color: Colors.black54),
                 ),
                 const SizedBox(height: 18),
                 Wrap(
@@ -1942,18 +1936,32 @@ class _GameScreenState extends State<GameScreen> {
                   runSpacing: 10,
                   alignment: WrapAlignment.center,
                   children: [
+                    if (trayFull && (_c?.game.canUndo ?? false))
+                      FilledButton.icon(
+                        onPressed: () {
+                          setState(() => _showStuck = false);
+                          _c!.undo();
+                        },
+                        icon: const Icon(Icons.undo_rounded),
+                        label: const Text('Son taşı geri al'),
+                      ),
                     FilledButton.icon(
                       onPressed: () {
                         setState(() => _showStuck = false);
                         _c!.rewindToSolvable();
                       },
                       icon: const Icon(Icons.history_rounded),
-                      label: const Text('Son çözülebilir an'),
+                      label: Text(
+                        trayFull ? 'Yuvayı boşalt (Geri sar)' : 'Son çözülebilir an',
+                      ),
                     ),
                     if (!_shuffleLocked)
                       OutlinedButton.icon(
                         onPressed: () {
                           setState(() => _showStuck = false);
+                          if (trayFull && (_c?.game.canUndo ?? false)) {
+                            _c!.undo();
+                          }
                           _useShuffle();
                         },
                         icon: const Icon(Icons.shuffle_rounded),
@@ -1963,6 +1971,11 @@ class _GameScreenState extends State<GameScreen> {
                               : 'Karıştır',
                         ),
                       ),
+                    OutlinedButton.icon(
+                      onPressed: _restart,
+                      icon: const Icon(Icons.replay_rounded),
+                      label: const Text('Baştan'),
+                    ),
                   ],
                 ),
               ],
@@ -2048,8 +2061,12 @@ class _BoardTool extends StatelessWidget {
                       top: -3,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: const Color(0xFF405443),
-                          borderRadius: BorderRadius.circular(6),
+                          color: const Color(0xFFC93A2B),
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(
+                            color: const Color(0xFFFFE0A3),
+                            width: 0.8,
+                          ),
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -2088,4 +2105,77 @@ class _BoardTool extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Vita Mahjong tarzı ferah, göz yormayan zümrüt yeşili keçe masa zemini.
+class _VitaFeltTablePainter extends CustomPainter {
+  const _VitaFeltTablePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final all = Offset.zero & size;
+    // Sol-üstten yumuşak stüdyo ışığı alan zümrüt keçe masa geçişi
+    canvas.drawRect(
+      all,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.48, -0.58),
+          radius: 1.42,
+          colors: [
+            Color(0xFF239B6E),
+            Color(0xFF177653),
+            Color(0xFF10593F),
+            Color(0xFF0B412D),
+          ],
+          stops: [0.0, 0.36, 0.74, 1.0],
+        ).createShader(all),
+    );
+
+    // İnce gömme masa bordürü ve köşe lotus süsü (çok zarif, düşük kontrastlı)
+    final padX = size.width * 0.042;
+    final padTop = size.height * 0.14;
+    final padBot = size.height * 0.12;
+    if (size.width > padX * 2 + 60 && size.height > padTop + padBot + 60) {
+      final frame = RRect.fromRectAndRadius(
+        Rect.fromLTRB(padX, padTop, size.width - padX, size.height - padBot),
+        const Radius.circular(14),
+      );
+      canvas.drawRRect(
+        frame,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = const Color(0x28042217),
+      );
+      canvas.drawRRect(
+        frame.inflate(1.2),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0
+          ..color = const Color(0x1E6AE0B0),
+      );
+      // Köşelerde çok soluk kabartma çiçek rozeti
+      final ornament = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..color = const Color(0x146AE0B0);
+      for (final c in [
+        Offset(frame.left + 20, frame.top + 20),
+        Offset(frame.right - 20, frame.top + 20),
+        Offset(frame.left + 20, frame.bottom - 20),
+        Offset(frame.right - 20, frame.bottom - 20),
+      ]) {
+        for (var k = 0; k < 4; k++) {
+          canvas.drawCircle(
+            c + Offset(k.isEven ? (k == 0 ? 5 : -5) : 0, k.isOdd ? (k == 1 ? 5 : -5) : 0),
+            6,
+            ornament,
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

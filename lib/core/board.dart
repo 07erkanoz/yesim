@@ -9,6 +9,9 @@ class Board {
   final List<int> faces;
   final List<bool> present;
 
+  /// Yalnızca üstü kapalı taşları kilitle (Vita 5-taş yuva modu).
+  bool topOnly = false;
+
   /// Buzlu taşlar: bir komşusu kalkana dek seçilemez.
   final Set<int> ice = {};
 
@@ -34,6 +37,7 @@ class Board {
   Board._copy(this.geo, this.faces, this.present, this._remaining);
 
   Board copy() => Board._copy(geo, List.of(faces), List.of(present), _remaining)
+    ..topOnly = topOnly
     ..ice.addAll(ice)
     ..keys.addAll(keys)
     ..locks.addAll(locks);
@@ -72,6 +76,7 @@ class Board {
     if (!present[i] || isCovered(i)) return false;
     if (ice.isNotEmpty && isFrozen(i)) return false;
     if (locks.isNotEmpty && isLocked(i)) return false;
+    if (topOnly) return true;
     return !_sideBlocked(geo.left[i]) || !_sideBlocked(geo.right[i]);
   }
 
@@ -80,7 +85,7 @@ class Board {
   List<int> blockersOf(int i) {
     if (!present[i]) return const [];
     final above = [for (final j in geo.coveredBy[i]) if (present[j]) j];
-    if (above.isNotEmpty) return above;
+    if (above.isNotEmpty || topOnly) return above;
     final l = [for (final j in geo.left[i]) if (present[j]) j];
     final r = [for (final j in geo.right[i]) if (present[j]) j];
     if (l.isEmpty || r.isEmpty) return const [];
@@ -124,11 +129,23 @@ class Board {
     _remaining -= 2;
   }
 
+  void removeOne(int a) {
+    assert(present[a]);
+    present[a] = false;
+    _remaining -= 1;
+  }
+
   void restore(int a, int b) {
     assert(!present[a] && !present[b]);
     present[a] = true;
     present[b] = true;
     _remaining += 2;
+  }
+
+  void restoreOne(int a) {
+    assert(!present[a]);
+    present[a] = true;
+    _remaining += 1;
   }
 
   List<int> presentSlots() => [for (var i = 0; i < size; i++) if (present[i]) i];

@@ -17,22 +17,22 @@ class Sfx {
   final _rnd = math.Random();
   final Map<String, AudioSource> _src = {};
 
-  /// Pentatonik dizi (Do majör pentatonik), kombolarda yükselir.
+  /// Sıcak ahşap marimba dizisi (Re / Sol majör pentatonik, kulak yormayan orta oktav).
   static const _penta = [
-    523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51,
+    293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25, 783.99,
   ];
 
   Future<void> init() async {
     try {
       await SoLoud.instance.init();
       await _load('clack', _synthClack(1.0));
-      await _load('clackSoft', _synthClack(0.55));
+      await _load('clackSoft', _synthClack(0.58));
       await _load('thud', _synthThud());
       await _load('rattle', _synthRattle());
       for (var i = 0; i < _penta.length; i++) {
-        await _load('chime$i', _synthChime(_penta[i], 0.9));
+        await _load('chime$i', _synthChime(_penta[i], 0.65));
       }
-      await _load('bell', _synthChime(1567.98, 0.5));
+      await _load('bell', _synthChime(587.33, 0.55));
       await _load('boom', _synthBoom());
       await _load('launch', _synthLaunch());
       _ready = true;
@@ -50,7 +50,7 @@ class Sfx {
   AudioSource? _music;
   SoundHandle? _musicHandle;
   bool _musicWanted = false;
-  double musicVolume = 0.45;
+  double musicVolume = 0.22;
 
   /// Müziği arka planda üretip yumuşakça başlatır.
   Future<void> setMusic(bool on) async {
@@ -86,20 +86,24 @@ class Sfx {
     if (pitch != 1) SoLoud.instance.setRelativePlaySpeed(h, pitch);
   }
 
-  double _jitter() => 1 + (_rnd.nextDouble() - 0.5) * 0.08; // ±%4
+  double _jitter() => 1 + (_rnd.nextDouble() - 0.5) * 0.06; // ±%3
 
   void select({double pan = 0}) =>
-      _play('clack', vol: 0.7, pan: pan, pitch: _jitter());
+      _play('clack', vol: 0.62, pan: pan, pitch: _jitter());
   void deal({double pan = 0}) =>
-      _play('clackSoft', vol: 0.35, pan: pan, pitch: _jitter() * 1.1);
-  void blocked({double pan = 0}) => _play('thud', vol: 0.8, pan: pan);
+      _play('clackSoft', vol: 0.28, pan: pan, pitch: _jitter() * 1.05);
+  void blocked({double pan = 0}) => _play('thud', vol: 0.55, pan: pan);
   void match(int combo, {double pan = 0}) {
-    _play('clack', vol: 0.9, pan: pan, pitch: _jitter() * 0.92);
+    _play('clack', vol: 0.68, pan: pan, pitch: _jitter() * 0.96);
+    Future<void>.delayed(
+      const Duration(milliseconds: 24),
+      () => _play('clackSoft', vol: 0.52, pan: pan, pitch: 1.08),
+    );
     final i = (combo - 1).clamp(0, _penta.length - 1);
-    _play('chime$i', vol: 0.55, pan: pan * 0.6);
+    _play('chime$i', vol: 0.46, pan: pan * 0.5);
   }
 
-  void hint() => _play('bell', vol: 0.5);
+  void hint() => _play('bell', vol: 0.42);
   void iceBreak() {
     _play('clack', vol: 0.8, pitch: 1.7 * _jitter());
     _play('chime7', vol: 0.3);
@@ -138,22 +142,39 @@ class Sfx {
   // ---- Sentez --------------------------------------------------------------
   static const _rate = 44100;
 
-  /// Kemik/taş çarpışması: kısa gürültü + sönümlenen rezonanslar.
+  /// Doğal melamin/bambu Mahjong taşı tıklaması: keçe masa ve ahşap yuva üstünde tok, sıcak tını.
   Float64List _synthClack(double hardness) {
-    final n = (_rate * 0.09).round();
+    final n = (_rate * 0.068).round();
     final out = Float64List(n);
-    final r = math.Random(7);
-    const modes = [(1850.0, 1.0, 55.0), (3120.0, 0.6, 80.0), (4700.0, 0.35, 120.0)];
+    final r = math.Random(19);
+    const modes = [
+      (340.0, 0.75, 95.0),
+      (685.0, 0.95, 135.0),
+      (1090.0, 0.52, 185.0),
+      (1540.0, 0.22, 240.0),
+    ];
+    var lp = 0.0, bp = 0.0;
     for (var i = 0; i < n; i++) {
       final t = i / _rate;
+      final raw = r.nextDouble() * 2 - 1;
+      lp += (raw - lp) * 0.16;
+      bp += (lp - bp) * 0.28;
       var v = 0.0;
-      if (t < 0.004) v += (r.nextDouble() * 2 - 1) * (1 - t / 0.004) * 0.9 * hardness;
+      if (t < 0.005) {
+        final env = math.sin((t / 0.005) * math.pi);
+        v += bp * env * 1.1 * hardness;
+      }
       for (final (f, a, d) in modes) {
-        v += math.sin(2 * math.pi * f * t) * a * math.exp(-t * d) * 0.5;
+        final fInst = f * (1 + 0.06 * math.exp(-t * 220));
+        v += math.sin(2 * math.pi * fInst * t) * a * math.exp(-t * d) * 0.45;
+      }
+      if (t > 0.010) {
+        final t2 = t - 0.010;
+        v += math.sin(2 * math.pi * 520 * t2) * math.exp(-t2 * 190) * 0.14 * hardness;
       }
       out[i] = v;
     }
-    return _normalize(out, 0.9);
+    return _normalize(out, 0.78);
   }
 
   /// Patlama: süzülmüş gürültü + alçak gövde, uzun sönüm.
@@ -192,15 +213,17 @@ class Sfx {
   }
 
   Float64List _synthThud() {
-    final n = (_rate * 0.16).round();
+    final n = (_rate * 0.09).round();
     final out = Float64List(n);
     for (var i = 0; i < n; i++) {
       final t = i / _rate;
-      final f = 150 - 60 * t / 0.16;
-      out[i] = math.sin(2 * math.pi * f * t) * math.exp(-t * 28) +
-          math.sin(2 * math.pi * 420 * t) * math.exp(-t * 90) * 0.3;
+      final attack = t < 0.003 ? t / 0.003 : 1.0;
+      final f = 185 - 55 * (t / 0.09);
+      out[i] = attack *
+          (math.sin(2 * math.pi * f * t) * math.exp(-t * 42) +
+              math.sin(2 * math.pi * 310 * t) * math.exp(-t * 85) * 0.25);
     }
-    return _normalize(out, 0.8);
+    return _normalize(out, 0.62);
   }
 
   /// Bir avuç taşın karıştırılması: rastgele zamanlı çok sayıda tık.
@@ -222,19 +245,21 @@ class Sfx {
     return _normalize(out, 0.8);
   }
 
-  /// Çan/çıngırak: harmonikli, yavaş sönümlü.
+  /// Sıcak ahşap marimba / celesta tınısı: tam uyumlu harmonikler, yumuşak tokmak saldırısı.
   Float64List _synthChime(double f, double len) {
     final n = (_rate * len).round();
     final out = Float64List(n);
     for (var i = 0; i < n; i++) {
       final t = i / _rate;
-      final attack = math.min(1.0, t / 0.004);
-      out[i] = attack *
-          (math.sin(2 * math.pi * f * t) * math.exp(-t * 5) +
-              math.sin(2 * math.pi * f * 2.76 * t) * 0.25 * math.exp(-t * 11) +
-              math.sin(2 * math.pi * f * 5.4 * t) * 0.08 * math.exp(-t * 20));
+      final attack = t < 0.006 ? 0.5 * (1 - math.cos(math.pi * t / 0.006)) : 1.0;
+      final fadeOut = t > len - 0.04 ? ((len - t) / 0.04).clamp(0.0, 1.0) : 1.0;
+      final h1 = math.sin(2 * math.pi * f * t) * math.exp(-t * 4.8);
+      final h2 = math.sin(2 * math.pi * f * 2.0 * t) * 0.26 * math.exp(-t * 10.5);
+      final h3 = math.sin(2 * math.pi * f * 3.0 * t) * 0.09 * math.exp(-t * 18.0);
+      final h4 = math.sin(2 * math.pi * f * 4.0 * t) * 0.14 * math.exp(-t * 32.0);
+      out[i] = attack * fadeOut * (h1 + h2 + h3 + h4);
     }
-    return _normalize(out, 0.7);
+    return _normalize(out, 0.58);
   }
 
   Float64List _normalize(Float64List s, double peak) {

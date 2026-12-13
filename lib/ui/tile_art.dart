@@ -14,7 +14,7 @@ class TileMetrics {
   final double w, h, dx, dy;
   const TileMetrics(this.w, this.h, this.dy, [double? dx]) : dx = dx ?? 3.0;
   double get depth => dy;
-  double get radius => w * 0.13;
+  double get radius => w * 0.108;
 }
 
 /// Taş seti paleti. Her set gövde ve sembol renklerini ayrı tanımlar.
@@ -71,27 +71,27 @@ class TilePalette {
 
   static const klasik = TilePalette(
     id: 'klasik',
-    name: 'Yeşim Klasik',
+    name: 'Vita Klasik',
     ivoryTop: Color(0xFFFFFFFF),
-    ivoryMid: Color(0xFFFCF8EE),
-    ivoryBottom: Color(0xFFF1E7D2),
-    ivorySide: Color(0xFFE5D7B9),
-    ivorySideDark: Color(0xFFC5B28D),
-    seam: Color(0xFFC49A45),
-    jadeLight: Color(0xFF28A884),
-    jade: Color(0xFF178265),
-    jadeDark: Color(0xFF0A4A39),
-    ink: Color(0xFF101B2E),
-    inkSoft: Color(0xFF2C3B54),
-    red: Color(0xFFC62828),
-    redDark: Color(0xFF881313),
-    green: Color(0xFF158050),
-    greenDark: Color(0xFF0A4D2E),
-    greenLight: Color(0xFF4EB888),
-    blue: Color(0xFF1D4ED8),
-    blueDark: Color(0xFF102C80),
+    ivoryMid: Color(0xFFF9FCFA),
+    ivoryBottom: Color(0xFFEDF3F0),
+    ivorySide: Color(0xFFE4ECE7),
+    ivorySideDark: Color(0xFFCBD7D0),
+    seam: Color(0xFFDDF0DE),
+    jadeLight: Color(0xFF52CC4E),
+    jade: Color(0xFF34AD3C),
+    jadeDark: Color(0xFF1D7A27),
+    ink: Color(0xFF153263),
+    inkSoft: Color(0xFF334E7B),
+    red: Color(0xFFC82829),
+    redDark: Color(0xFF8F1516),
+    green: Color(0xFF177E49),
+    greenDark: Color(0xFF0C522E),
+    greenLight: Color(0xFF43B573),
+    blue: Color(0xFF1A438A),
+    blueDark: Color(0xFF0F2859),
     frame: Color(0x00000000),
-    inset: 0.07,
+    inset: 0.075,
   );
 
   static const botanik = TilePalette(
@@ -471,70 +471,51 @@ class TileArt {
     }
   }
 
-  /// Gövde: Vita tarzı dikey ağırlıklı yeşim taban dudağı, ince yan duvar ve tertemiz fildişi yüz.
+  /// Gövde: Vita tarzı porselen beyaz üst yüz, temiz beyaz pah ve canlı yeşil 3B alt taban.
   void _paintBody(Canvas c) {
     final r = Radius.circular(m.radius);
     final dx = m.dx, dy = m.dy;
     final top = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, m.w, m.h), r);
 
-    // Kalınlık: alttan üste katmanlar (dikey ağırlıklı alt dudak + çok ince sağ pah).
+    // Kalınlık: üstte temiz beyaz pah (%0..36), altta canlı yeşil taban (%36..100).
     const steps = 16;
     for (var k = steps; k >= 1; k--) {
       final t = k / steps; // 1 = en alt
       final Color col;
-      if (t > 0.46) {
-        col = Color.lerp(_p.jadeLight, _p.jadeDark, ((t - 0.46) / 0.54).clamp(0.0, 1.0))!;
-      } else if (t > 0.38) {
-        col = _p.seam;
+      if (t > 0.38) {
+        col = Color.lerp(_p.jadeLight, _p.jadeDark, ((t - 0.38) / 0.62).clamp(0.0, 1.0))!;
       } else {
         col = Color.lerp(_p.ivorySide, _p.ivorySideDark, (t / 0.38).clamp(0.0, 1.0))!;
       }
       c.drawRRect(top.shift(Offset(dx * t, dy * t)), Paint()..color = col);
     }
-    // Yeşim tabanın parlak üst geçişi ve net dış taban konturu
-    c.drawRRect(
-        top.shift(Offset(dx * 0.50, dy * 0.50)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.9
-          ..color = _p.jadeLight.withValues(alpha: 0.75));
     c.drawRRect(
         top.shift(Offset(dx, dy)),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.1
-          ..color = const Color(0x66000000));
+          ..strokeWidth = 1.0
+          ..color = const Color(0x44000000));
 
-    // Üst yüz: lekesiz, pürüzsüz, yüksek okunaklıklı parlak fildişi
+    // Üst yüz: lekesiz, ferah porselen beyazı
     c.drawRRect(
         top,
         Paint()
-          ..shader = ui.Gradient.linear(Offset.zero, Offset(m.w * 0.45, m.h),
-              [_p.ivoryTop, _p.ivoryMid, _p.ivoryBottom], [0, 0.58, 1]));
-    c.drawRRect(
-        top,
-        Paint()
-          ..shader = ui.Gradient.radial(Offset(m.w * 0.3, m.h * 0.18), m.w * 0.8,
-              [const Color(0x55FFFFFF), const Color(0x00FFFFFF)]));
+          ..shader = ui.Gradient.linear(Offset.zero, Offset(0, m.h),
+              [_p.ivoryTop, _p.ivoryMid, _p.ivoryBottom], [0, 0.68, 1]));
 
-    // Pah: üst/sol keskin beyaz ışık, alt kenar yumuşak fildişi geçişi
+    // İnce porselen kenar ışığı ve net temas çizgisi
     c.drawRRect(
-        top.deflate(1.2),
+        top.deflate(0.9),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0
-          ..shader = ui.Gradient.linear(Offset.zero, Offset(m.w * 0.5, m.h), [
-            const Color(0xF2FFFFFF),
-            const Color(0x22FFFFFF),
-            const Color(0x2E7A5C38),
-          ], [0, 0.55, 1]));
-    // Bitişik taşları birbirinden jilet gibi ayıran 1.1px temas çizgisi
+          ..strokeWidth = 1.6
+          ..color = const Color(0xEEFFFFFF));
     c.drawRRect(
         top,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.15
-          ..color = _p.ivorySideDark.withValues(alpha: 0.95));
+          ..strokeWidth = 1.0
+          ..color = _p.ivorySideDark.withValues(alpha: 0.85));
   }
 
   void _paintShadow(Canvas c) {
@@ -542,8 +523,8 @@ class TileArt {
     c.drawRRect(
         RRect.fromRectAndRadius(rect, Radius.circular(m.radius * 1.15)),
         Paint()
-          ..color = const Color(0x78000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.5));
+          ..color = const Color(0x6E00140A)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.5));
   }
 }
 
@@ -716,19 +697,88 @@ void _embossed(Canvas c, String s, Offset center, double size, Color col) {
   _text(c, s, center, _serif(size, col));
 }
 
+/// Fırça darbesi: başı ve sonu yumuşatılmış kaligrafik çizgi.
+void _brush(Canvas c, Offset a, Offset b, double w, Color col) {
+  c.drawLine(
+    a,
+    b,
+    Paint()
+      ..color = col
+      ..strokeWidth = w
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke,
+  );
+}
+
+/// Vita Mahjong tarzı geleneksel fırça karakter taşları (一..九) + sol üst küçük rakam.
 void _numeral(Canvas c, Rect r, int n) {
-  _embossed(c, '$n', Offset(r.center.dx, r.top + r.height * 0.37), r.height * 0.60, _p.ink);
-  // Lal mühür: elmas içinde altın nokta
-  final seal = Rect.fromCenter(center: Offset(r.center.dx, r.bottom - r.height * 0.15), width: r.width * 0.56, height: r.height * 0.2);
-  final path = Path()
-    ..moveTo(seal.center.dx, seal.top)
-    ..quadraticBezierTo(seal.right - seal.width * 0.15, seal.top + seal.height * 0.15, seal.right, seal.center.dy)
-    ..quadraticBezierTo(seal.right - seal.width * 0.15, seal.bottom - seal.height * 0.15, seal.center.dx, seal.bottom)
-    ..quadraticBezierTo(seal.left + seal.width * 0.15, seal.bottom - seal.height * 0.15, seal.left, seal.center.dy)
-    ..quadraticBezierTo(seal.left + seal.width * 0.15, seal.top + seal.height * 0.15, seal.center.dx, seal.top)
-    ..close();
-  c.drawPath(path, Paint()..shader = ui.Gradient.linear(seal.topCenter, seal.bottomCenter, [_p.red, _p.redDark]));
-  c.drawCircle(seal.center, seal.height * 0.2, Paint()..color = _p.goldLight);
+  final col = _p.blue;
+  final sw = r.width * 0.105;
+  final area = Rect.fromLTRB(
+    r.left + r.width * 0.12,
+    r.top + r.height * 0.14,
+    r.right - r.width * 0.12,
+    r.top + r.height * 0.64,
+  );
+  Offset pt(double ux, double uy) =>
+      Offset(area.left + area.width * ux, area.top + area.height * uy);
+
+  switch (n) {
+    case 1: // 一
+      _brush(c, pt(0.06, 0.50), pt(0.94, 0.46), sw * 1.25, col);
+    case 2: // 二
+      _brush(c, pt(0.18, 0.30), pt(0.82, 0.27), sw * 1.1, col);
+      _brush(c, pt(0.06, 0.72), pt(0.94, 0.68), sw * 1.2, col);
+    case 3: // 三
+      _brush(c, pt(0.16, 0.18), pt(0.84, 0.15), sw * 1.05, col);
+      _brush(c, pt(0.22, 0.47), pt(0.78, 0.45), sw * 1.0, col);
+      _brush(c, pt(0.05, 0.78), pt(0.95, 0.74), sw * 1.18, col);
+    case 4: // 四
+      final box = Rect.fromPoints(pt(0.10, 0.16), pt(0.90, 0.80));
+      c.drawRRect(
+        RRect.fromRectAndRadius(box, Radius.circular(sw * 0.5)),
+        Paint()
+          ..color = col
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw * 0.92,
+      );
+      _brush(c, pt(0.38, 0.20), pt(0.28, 0.62), sw * 0.85, col);
+      _brush(c, pt(0.62, 0.20), pt(0.66, 0.58), sw * 0.85, col);
+      _brush(c, pt(0.66, 0.58), pt(0.80, 0.58), sw * 0.8, col);
+    case 5: // 五
+      _brush(c, pt(0.16, 0.16), pt(0.84, 0.14), sw, col);
+      _brush(c, pt(0.48, 0.16), pt(0.34, 0.80), sw, col);
+      _brush(c, pt(0.22, 0.46), pt(0.76, 0.44), sw * 0.95, col);
+      _brush(c, pt(0.76, 0.44), pt(0.70, 0.80), sw * 0.95, col);
+      _brush(c, pt(0.06, 0.82), pt(0.94, 0.80), sw * 1.1, col);
+    case 6: // 六
+      _brush(c, pt(0.46, 0.08), pt(0.52, 0.24), sw * 1.1, col);
+      _brush(c, pt(0.08, 0.34), pt(0.92, 0.31), sw * 1.1, col);
+      _brush(c, pt(0.36, 0.46), pt(0.14, 0.84), sw * 1.05, col);
+      _brush(c, pt(0.64, 0.46), pt(0.86, 0.84), sw * 1.05, col);
+    case 7: // 七
+      _brush(c, pt(0.10, 0.44), pt(0.90, 0.34), sw * 1.05, col);
+      _brush(c, pt(0.42, 0.12), pt(0.42, 0.74), sw * 1.05, col);
+      _brush(c, pt(0.42, 0.74), pt(0.86, 0.74), sw * 1.05, col);
+    case 8: // 八
+      _brush(c, pt(0.38, 0.22), pt(0.10, 0.82), sw * 1.15, col);
+      _brush(c, pt(0.58, 0.20), pt(0.90, 0.82), sw * 1.15, col);
+    default: // 九
+      _brush(c, pt(0.44, 0.10), pt(0.14, 0.84), sw * 1.05, col);
+      _brush(c, pt(0.16, 0.34), pt(0.74, 0.30), sw * 1.0, col);
+      _brush(c, pt(0.74, 0.30), pt(0.68, 0.78), sw * 1.0, col);
+      _brush(c, pt(0.68, 0.78), pt(0.90, 0.78), sw * 0.95, col);
+  }
+
+  // Alt kırmızı kaligrafik karakter damgası (萬 stili zarif fırça imzası)
+  final rs = sw * 0.82;
+  final by = r.top + r.height * 0.74;
+  final bh = r.height * 0.20;
+  final bx0 = r.left + r.width * 0.22, bx1 = r.right - r.width * 0.22;
+  _brush(c, Offset(bx0, by), Offset(bx1, by), rs, _p.red);
+  _brush(c, Offset(r.center.dx, by - bh * 0.22), Offset(r.center.dx, by + bh), rs, _p.red);
+  _brush(c, Offset(bx0 + r.width * 0.05, by + bh * 0.48), Offset(bx1 - r.width * 0.05, by + bh * 0.48), rs * 0.9, _p.red);
+  _brush(c, Offset(bx0 + r.width * 0.08, by + bh * 0.95), Offset(bx1 - r.width * 0.08, by + bh * 0.95), rs * 0.95, _p.red);
 }
 
 void _wind(Canvas c, Rect r, int n) {
@@ -768,52 +818,56 @@ void _wind(Canvas c, Rect r, int n) {
 
 void _dragon(Canvas c, Rect r, int n) {
   final ctr = r.center;
+  final sw = r.width * 0.11;
   switch (n) {
-    case 1: // Lal alev
-      final s = r.width * 0.42;
-      Path flame(double k, double dy) => Path()
-        ..moveTo(ctr.dx, ctr.dy - s * 1.5 * k + dy)
-        ..cubicTo(ctr.dx + s * 0.3 * k, ctr.dy - s * 0.9 * k + dy, ctr.dx + s * 1.25 * k, ctr.dy - s * 0.2 * k + dy, ctr.dx + s * 0.9 * k, ctr.dy + s * 0.75 * k + dy)
-        ..cubicTo(ctr.dx + s * 0.6 * k, ctr.dy + s * 1.3 * k + dy, ctr.dx - s * 0.6 * k, ctr.dy + s * 1.3 * k + dy, ctr.dx - s * 0.9 * k, ctr.dy + s * 0.75 * k + dy)
-        ..cubicTo(ctr.dx - s * 1.25 * k, ctr.dy - s * 0.2 * k + dy, ctr.dx - s * 0.3 * k, ctr.dy - s * 0.9 * k + dy, ctr.dx, ctr.dy - s * 1.5 * k + dy)
-        ..close();
-      final b = flame(1, 0).getBounds();
-      c.drawPath(flame(1, 0), Paint()..shader = ui.Gradient.linear(b.topCenter, b.bottomCenter, [Color.lerp(_p.red, _p.gold, 0.2)!, _p.redDark]));
-      c.drawPath(flame(0.6, s * 0.35), Paint()..shader = ui.Gradient.linear(b.center, b.bottomCenter, [_p.goldLight, _p.gold]));
-      c.drawPath(flame(0.28, s * 0.6), Paint()..color = _p.ivoryTop);
-    case 2: // Yeşim yaprak
-      final s = r.width * 0.46;
-      c.save();
-      c.translate(ctr.dx, ctr.dy);
-      c.rotate(-0.45);
-      final p = Path()
-        ..moveTo(0, -s * 1.45)
-        ..quadraticBezierTo(s * 1.15, -s * 0.2, 0, s * 1.45)
-        ..quadraticBezierTo(-s * 1.15, -s * 0.2, 0, -s * 1.45)
-        ..close();
-      c.drawPath(p, Paint()..shader = ui.Gradient.linear(Offset(-s, 0), Offset(s, 0), [_p.greenLight, _p.green, _p.greenDark], [0, 0.5, 1]));
-      final vein = Paint()
-        ..color = const Color(0xAAFFFFFF)
-        ..strokeWidth = s * 0.06
-        ..strokeCap = StrokeCap.round;
-      c.drawLine(Offset(0, -s * 1.2), Offset(0, s * 1.35), vein);
-      for (var k = -2; k <= 2; k++) {
-        final y = k * s * 0.4;
-        c.drawLine(Offset(0, y), Offset(s * 0.45, y - s * 0.3), vein..strokeWidth = s * 0.035);
-        c.drawLine(Offset(0, y), Offset(-s * 0.45, y - s * 0.3), vein);
-      }
-      c.restore();
-    default: // Lacivert çift çerçeve
-      final fr = Rect.fromCenter(center: ctr, width: r.width * 0.86, height: r.height * 0.84);
+    case 1: // Kırmızı Ejder: kalın kaligrafik 中
+      final box = Rect.fromCenter(
+        center: Offset(ctr.dx, ctr.dy - r.height * 0.04),
+        width: r.width * 0.68,
+        height: r.height * 0.32,
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(box, Radius.circular(sw * 0.35)),
+        Paint()
+          ..color = _p.red
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw * 0.95,
+      );
+      _brush(
+        c,
+        Offset(ctr.dx, r.top + r.height * 0.10),
+        Offset(ctr.dx, r.bottom - r.height * 0.08),
+        sw * 1.15,
+        _p.red,
+      );
+    case 2: // Yeşil Ejder: Vita tarzı oymalı yeşim çerçeve motifi
+      final outer = Rect.fromCenter(center: ctr, width: r.width * 0.76, height: r.height * 0.72);
       final pnt = Paint()
+        ..color = _p.green
         ..style = PaintingStyle.stroke
-        ..strokeWidth = r.width * 0.075
-        ..shader = ui.Gradient.linear(fr.topLeft, fr.bottomRight, [_p.blue, _p.blueDark]);
-      c.drawRRect(RRect.fromRectAndRadius(fr, Radius.circular(r.width * 0.08)), pnt);
-      c.drawRRect(RRect.fromRectAndRadius(fr.deflate(r.width * 0.16), Radius.circular(r.width * 0.04)), pnt..strokeWidth = r.width * 0.03);
-      for (final o in [fr.topLeft, fr.topRight, fr.bottomLeft, fr.bottomRight]) {
-        c.drawCircle(o, r.width * 0.06, Paint()..color = _p.gold);
+        ..strokeWidth = sw * 0.95
+        ..strokeCap = StrokeCap.round;
+      c.drawRRect(RRect.fromRectAndRadius(outer, Radius.circular(r.width * 0.08)), pnt);
+      c.drawCircle(ctr, r.width * 0.20, pnt..strokeWidth = sw * 0.85);
+      for (final o in [outer.topLeft, outer.topRight, outer.bottomLeft, outer.bottomRight]) {
+        c.drawCircle(o, sw * 0.55, Paint()..color = _p.greenDark);
       }
+    default: // Beyaz Ejder: çift renkli klasik iç-dış çerçeve
+      final fr = Rect.fromCenter(center: ctr, width: r.width * 0.82, height: r.height * 0.78);
+      c.drawRRect(
+        RRect.fromRectAndRadius(fr, Radius.circular(r.width * 0.08)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r.width * 0.075
+          ..color = _p.green,
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(fr.deflate(r.width * 0.13), Radius.circular(r.width * 0.05)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r.width * 0.045
+          ..color = _p.red,
+      );
   }
 }
 

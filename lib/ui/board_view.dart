@@ -213,6 +213,7 @@ class _BoardPainter extends CustomPainter {
       canvas.transform(cam.planeMatrix((maxZ + 1) * kT * 0.6));
       _paintEffects(canvas, a, pulse, flyers: false);
       canvas.restore();
+      if (c.game.trayMode) _paintWoodenTray(canvas, size, a, pulse);
       return;
     }
     final a = art(c.scale);
@@ -308,19 +309,19 @@ class _BoardPainter extends CustomPainter {
       }
       final p = _imgPaint;
       final z = c.geo.layout.slots[i].z;
-      // Zemin katmanında komşuların yüzüne taşmayan hafif temas gölgesi;
-      // üst katmanlarda ve kalkan taşta aşağı doğru net derinlik gölgesi.
+      // Vita tarzı gerçekçi katman gölgesi: üst katmandaki taşlar alttaki
+      // beyaz taşların üzerine net ama yumuşak derinlik gölgesi düşürür.
       final shadowAlpha = z == 0 && v.lift < 0.02
-          ? 0.26
-          : (0.48 + 0.26 * v.lift).clamp(0.0, 0.9);
-      final shadowDy = z == 0 ? 1.5 + v.lift * 5 : 3.0 + math.min(z, 3) * 1.2 + v.lift * 6;
+          ? 0.30
+          : (0.62 + 0.24 * v.lift).clamp(0.0, 0.92);
+      final shadowDy = z == 0 ? 2.0 + v.lift * 5 : 4.5 + math.min(z, 4) * 1.4 + v.lift * 6;
       p.color = Color.fromRGBO(255, 255, 255, alpha * shadowAlpha);
       _drawImg(
         canvas,
         a.shadow,
         Rect.fromLTWH(
-          pos.dx - 8 + v.lift * 1.5,
-          pos.dy - 7 + shadowDy,
+          pos.dx - 7 + (z > 0 ? 1.5 : 0) + v.lift * 1.5,
+          pos.dy - 6 + shadowDy,
           kW + kDx + 16,
           kH + kDy + 20,
         ),
@@ -332,8 +333,7 @@ class _BoardPainter extends CustomPainter {
       final faceRect = Rect.fromLTWH(pos.dx, pos.dy, kW, kH);
       _drawImg(canvas, showBack ? a.back : a.face(c.shownFaces[i]), faceRect, p);
 
-      final top = RRect.fromRectAndRadius(faceRect, const Radius.circular(kW * 0.13));
-      final fullTile = RRect.fromRectAndRadius(bodyRect, const Radius.circular(kW * 0.13));
+      final top = RRect.fromRectAndRadius(faceRect, const Radius.circular(kW * 0.108));
       if (mysteryBack) {
         final q = TextPainter(
           text: const TextSpan(
@@ -362,19 +362,10 @@ class _BoardPainter extends CustomPainter {
       }
       final free = board.isFree(i);
       if (!free && dim > 0 && !showBack) {
-        // Pasif taşlar: gövde + yüz üzerinde doygunluğu azaltan soğuk gölge perdesi
-        canvas.drawRRect(fullTile, Paint()..color = Color.fromRGBO(16, 26, 36, dim * 0.72 * alpha));
-        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(18, 28, 38, dim * 0.55 * alpha));
-        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(132, 140, 148, dim * 0.28 * alpha));
-      } else if (free && !showBack) {
-        // Aktif (oynanabilir) taşlar: net, parlak fildişi ön plan kenarlığı
-        canvas.drawRRect(
-          top.deflate(0.75),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6
-            ..color = Color.fromRGBO(255, 255, 248, 0.82 * alpha),
-        );
+        // Koyu/siyah çamurlu karartma YOK: alttaki taş porselen beyaz kalır,
+        // yalnızca çok hafif soğuk-porselen gölge tonu alır.
+        final softAlpha = (dim * 0.55).clamp(0.0, 0.20) * alpha;
+        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(182, 200, 194, softAlpha));
       }
       // Parıltı: üst yüzden çapraz geçen ışık bandı
       if (v.glint >= 0 && v.glintDelay <= 0 && !showBack) {
@@ -450,17 +441,159 @@ class _BoardPainter extends CustomPainter {
 
     _paintEffects(canvas, a, pulse, flyers: true);
     canvas.restore();
+    if (c.game.trayMode) _paintWoodenTray(canvas, size, a, pulse);
+  }
+
+  /// Vita Mahjong tarzı üstte 5 gözlü oymalı ahşap taş yuvası ve uçan taşları.
+  void _paintWoodenTray(Canvas canvas, Size size, TileArt a, double pulse) {
+    final tr = vitaTrayRect(size);
+    if (tr.isEmpty) return;
+    final outer = RRect.fromRectAndRadius(tr, const Radius.circular(11));
+    final inner = RRect.fromRectAndRadius(tr.deflate(4.5), const Radius.circular(7.5));
+
+    // Masaya düşen yumuşak ahşap gölgesi
+    canvas.drawRRect(
+      outer.shift(const Offset(0, 4)),
+      Paint()
+        ..color = const Color(0x6600180E)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+    );
+    // Dış ceviz/maun çerçeve
+    canvas.drawRRect(
+      outer,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          tr.topCenter,
+          tr.bottomCenter,
+          const [Color(0xFFB3743C), Color(0xFF8A5122), Color(0xFF6B3C17)],
+          const [0.0, 0.55, 1.0],
+        ),
+    );
+    canvas.drawRRect(
+      outer.deflate(0.8),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..color = const Color(0x48FFE0B2),
+    );
+    // İç oyuk koyu ahşap hazne
+    canvas.drawRRect(
+      inner,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          inner.outerRect.topCenter,
+          inner.outerRect.bottomCenter,
+          const [Color(0xFF3A180B), Color(0xFF4D2312)],
+        ),
+    );
+
+    final cap = c.game.tray.length;
+    final slotW = (tr.width - 24) / 5;
+    // 5 göz ayırıcı çizgileri
+    for (var k = 1; k < 5; k++) {
+      final x = tr.left + 12 + k * slotW;
+      canvas.drawLine(
+        Offset(x - 0.6, inner.top + 4),
+        Offset(x - 0.6, inner.bottom - 4),
+        Paint()
+          ..color = const Color(0x88260E05)
+          ..strokeWidth = 1.0,
+      );
+      canvas.drawLine(
+        Offset(x + 0.5, inner.top + 4),
+        Offset(x + 0.5, inner.bottom - 4),
+        Paint()
+          ..color = const Color(0x389E6334)
+          ..strokeWidth = 1.0,
+      );
+    }
+    // 4 göz dolup son 1 hak kaldığında son gözde zarif uyarı ışıması
+    if (cap == 4) {
+      final lastSlot = RRect.fromRectAndRadius(
+        vitaTraySlotRect(size, 4).inflate(1),
+        const Radius.circular(6),
+      );
+      canvas.drawRRect(
+        lastSlot,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..color = Color.fromRGBO(255, 183, 77, 0.45 + 0.4 * pulse),
+      );
+    }
+
+    final flyingSlots = {for (final f in c.trayFlyers) f.slot};
+    final hp = c.hintPair;
+    for (var idx = 0; idx < c.game.tray.length; idx++) {
+      final slot = c.game.tray[idx];
+      if (flyingSlots.contains(slot)) continue;
+      final base = vitaTraySlotRect(size, idx);
+      final x = c.traySlotX[slot] ?? base.left;
+      final dst = Rect.fromLTWH(x, base.top, base.width, base.height);
+      _drawTrayTile(
+        canvas,
+        a,
+        c.shownFaces[slot],
+        dst,
+        highlight: hp != null && (hp.$1 == slot || hp.$2 == slot),
+        pulse: pulse,
+      );
+    }
+
+    // Tahtadan ahşap yuvaya uçmakta olan taşlar
+    for (final tf in c.trayFlyers) {
+      final to = vitaTraySlotRect(size, tf.targetIndex.clamp(0, 4));
+      final u = Curves.easeOutCubic.transform(tf.t.clamp(0.0, 1.0));
+      final r = Rect.lerp(tf.fromView, to, u)!
+          .shift(Offset(0, -math.sin(u * math.pi) * 24));
+      _drawTrayTile(canvas, a, tf.face, r, highlight: false, pulse: pulse);
+    }
+  }
+
+  void _drawTrayTile(
+    Canvas canvas,
+    TileArt a,
+    int face,
+    Rect top, {
+    required bool highlight,
+    required double pulse,
+  }) {
+    final sc = top.width / kW;
+    final dx = kDx * sc;
+    final dy = kDy * sc;
+    final p = _imgPaint..color = const Color(0xFFFFFFFF);
+    _drawImg(
+      canvas,
+      a.shadow,
+      Rect.fromLTWH(top.left - 5 * sc, top.top - 2 * sc, top.width + dx + 12 * sc, top.height + dy + 14 * sc),
+      p,
+    );
+    _drawImg(canvas, a.body, Rect.fromLTWH(top.left, top.top, top.width + dx, top.height + dy), p);
+    _drawImg(canvas, a.face(face), top, p);
+    if (highlight) {
+      final rr = RRect.fromRectAndRadius(top, Radius.circular(top.width * 0.108));
+      _glow(canvas, rr, const Color(0xFF66DDB1), 0.7 + 0.3 * pulse);
+    }
   }
 
   /// Tahta koordinatındaki efektler (ipucu yayı, öğretici, uçuşlar, şimşek,
   /// havai fişek, halka, parçacık, yazılar).
   void _paintEffects(Canvas canvas, TileArt a, double pulse, {required bool flyers}) {
     final board = c.board;
-    // İpucu: iki taş arasında akan ışık yayı
+    // İpucu: iki taş arasında akan ışık yayı (yuvadaki taşla tahta taşı arası dahil)
     final hp = c.hintPair;
-    if (hp != null && board.present[hp.$1] && board.present[hp.$2]) {
+    final hp1Ok = hp != null && (board.present[hp.$1] || c.game.tray.contains(hp.$1));
+    final hp2Ok = hp != null && (board.present[hp.$2] || c.game.tray.contains(hp.$2));
+    if (hp != null && hp1Ok && hp2Ok && hp.$1 != hp.$2) {
       final t = c.time - c.hintStart;
-      final pa = c.slotRect(hp.$1).center, pb = c.slotRect(hp.$2).center;
+      Offset centerOf(int s) {
+        final ti = c.game.tray.indexOf(s);
+        if (ti >= 0 && !c.viewSize.isEmpty) {
+          return c.toBoard(vitaTraySlotRect(c.viewSize, ti).center);
+        }
+        return c.slotRect(s).center;
+      }
+      final pa = centerOf(hp.$1), pb = centerOf(hp.$2);
       // Yay, iki taşı birleştiren doğruya dik yönde (üst/sol tarafa) kıvrılır.
       final d = pb - pa;
       var nrm = Offset(d.dy, -d.dx) / math.max(1.0, d.distance);

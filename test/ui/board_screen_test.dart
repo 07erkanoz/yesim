@@ -151,21 +151,19 @@ void main() {
       expect(ordered, isTrue);
     }
 
-    // Sürükle-eşleştir (drag-to-match) ve puanlama.
-    final before = c.board.remaining;
-    final pair = c.game.hint()!;
-    final p1 = c.toView(c.slotRect(pair.$1).center);
-    final p2 = c.toView(c.slotRect(pair.$2).center);
-    c.dragStart(p1);
-    c.dragUpdate(p2);
-    expect(c.dragSource, pair.$1);
-    expect(c.dragTarget, pair.$2);
-    c.dragEnd();
-    expect(c.board.remaining, before - 2);
+    // 5 taş yuvalı Vita modu varsayılan açık olmalı: ilk dokunuş yuvaya koyar, eşi temizler.
+    expect(c.game.trayMode, isTrue);
+    final before = c.game.activeTiles;
+    final pair = c.board.availableMoves().first;
+    c.tapAt(c.toView(c.slotRect(pair.$1).center));
+    expect(c.game.tray, [pair.$1]);
+    c.tapAt(c.toView(c.slotRect(pair.$2).center));
+    expect(c.game.tray, isEmpty);
+    expect(c.game.activeTiles, before - 2);
     expect(c.score, 100);
 
-    // İkinci hızlı eşleşmede kombo x2 ve puan +200 olur, geri alınca düşer.
-    final pair2 = c.game.hint()!;
+    // Sürükle-eşleştir (drag-to-match) ve Super Combo x2 (+200), geri alınca düşer.
+    final pair2 = c.board.availableMoves().first;
     c.dragStart(c.toView(c.slotRect(pair2.$1).center));
     c.dragUpdate(c.toView(c.slotRect(pair2.$2).center));
     c.dragEnd();
@@ -176,10 +174,16 @@ void main() {
     expect(c.score, 100);
 
     // Kalan taşlar düzleşince Otomatik Bitir devreye girer ve oyunu kazanır.
-    while (!c.isWon && !c.canAutoComplete) {
-      final m = c.game.hint()!;
-      c.tapAt(c.toView(c.slotRect(m.$1).center));
-      c.tapAt(c.toView(c.slotRect(m.$2).center));
+    var guard = 0;
+    while (!c.isWon && !c.canAutoComplete && guard++ < 200) {
+      final m = c.game.hint();
+      if (m == null) break;
+      if (!c.game.tray.contains(m.$1) && c.board.present[m.$1]) {
+        c.tapAt(c.toView(c.slotRect(m.$1).center));
+      }
+      if (m.$2 != m.$1 && c.board.present[m.$2]) {
+        c.tapAt(c.toView(c.slotRect(m.$2).center));
+      }
     }
     if (!c.isWon) {
       expect(c.startAutoComplete(), isTrue);

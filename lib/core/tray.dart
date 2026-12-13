@@ -134,7 +134,19 @@ class TrayGame {
       }
     }
     if (best != null && tray.length <= traySize - 3 + (inTray[faces[best]] ?? 0)) return best;
-    // 3) Kazanan plandaki ilk uygun taş
+    // 3) Tepside zaten başlamış olan yüzü kazanan plan sırasına göre tamamla
+    for (final i in plan) {
+      if (isFree(i) && (inTray[faces[i]] ?? 0) > 0) return i;
+    }
+    // 4) Kazanan plandaki ilk uygun taş (tepside en az 3 boş yer varsa güvenli)
+    if (tray.length <= traySize - 3) {
+      for (final i in plan) {
+        if (isFree(i)) return i;
+      }
+    }
+    for (final e in inTray.entries) {
+      if (freeBy.containsKey(e.key)) return freeBy[e.key]!.first;
+    }
     for (final i in plan) {
       if (isFree(i)) return i;
     }

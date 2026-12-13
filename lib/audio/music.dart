@@ -9,10 +9,10 @@ import 'dart:typed_data';
 /// sarılır; böylece döngü dikişsizdir.
 Future<Uint8List> renderAmbientLoop({int seed = 7}) => Isolate.run(() => _render(seed));
 
-const int _rate = 22050;
+const int _rate = 44100;
 
 Uint8List _render(int seed) {
-  const bpm = 66.0;
+  const bpm = 60.0;
   const beat = 60 / bpm;
   const bars = 16; // 4/4
   final loopLen = (bars * 4 * beat * _rate).round();
@@ -21,83 +21,75 @@ Uint8List _render(int seed) {
 
   double hz(int midi) => 440 * math.pow(2, (midi - 69) / 12).toDouble();
 
-  // Re majör pentatonik: D E F# A B
-  const scale = [62, 64, 66, 69, 71, 74, 76, 78, 81, 83];
-  // Akorlar (her biri 4 ölçü): Dadd9, Bm7, Gmaj7, A(sus)
+  // Sıcak, dinlendirici Sol majör pentatonik: G A B D E
+  const melodyPhrases = [
+    [67, 69, 71, 74, 71, -1, 69, -1],
+    [71, 74, 76, 74, 71, -1, 67, -1],
+    [69, 71, 74, 71, 69, 67, 64, -1],
+    [67, 71, 74, 79, 76, 74, 71, -1],
+  ];
   const chords = [
-    [50, 57, 62, 64, 66],
-    [47, 54, 62, 66, 69],
-    [43, 50, 59, 62, 66],
-    [45, 52, 57, 62, 64],
+    [55, 62, 67, 71], // G
+    [52, 59, 64, 67], // Em7
+    [48, 55, 62, 67], // Cadd9
+    [50, 57, 62, 66], // D
   ];
 
   void addSample(int i, double v) => mix[i % loopLen] += v;
 
-  // 1) Bordon: D2 + A2, çok yavaş titreşim
-  for (var i = 0; i < loopLen; i++) {
-    final t = i / _rate;
-    final trem = 0.85 + 0.15 * math.sin(2 * math.pi * t / 9);
-    mix[i] += (math.sin(2 * math.pi * hz(38) * t) * 0.05 + math.sin(2 * math.pi * hz(45) * t) * 0.03) * trem;
-  }
-
-  // 2) Akor dokusu: yumuşak saldırı/bırakma, hafif akortsuz çiftler
+  // 1) Yumuşak nefesli ped dokusu (uğultu yapan bas bordon kaldırıldı)
   final chordLen = (4 * 4 * beat * _rate).round();
   for (var c = 0; c < chords.length; c++) {
     final start = c * chordLen;
-    final len = chordLen + (_rate * 2.5).round(); // bir sonrakine taşar
+    final len = chordLen + (_rate * 2.0).round();
     for (final note in chords[c]) {
       final f = hz(note);
-      final amp = note < 52 ? 0.022 : 0.016;
+      const amp = 0.011;
       for (var k = 0; k < len; k++) {
         final t = k / _rate;
-        final env = math.min(1.0, t / 2.2) * (k > chordLen ? math.max(0.0, 1 - (k - chordLen) / (_rate * 2.5)) : 1.0);
-        final v = (math.sin(2 * math.pi * f * t) + 0.6 * math.sin(2 * math.pi * f * 1.003 * t) +
-                0.25 * math.sin(2 * math.pi * f * 2.0 * t)) *
+        final fadeIn = t < 2.4 ? 0.5 * (1 - math.cos(math.pi * t / 2.4)) : 1.0;
+        final fadeOut = k > chordLen
+            ? math.max(0.0, 1 - (k - chordLen) / (_rate * 2.0))
+            : 1.0;
+        final v = (math.sin(2 * math.pi * f * t) +
+                0.22 * math.sin(2 * math.pi * f * 2.0 * t)) *
             amp *
-            env;
+            fadeIn *
+            fadeOut;
         addSample(start + k, v);
       }
     }
   }
 
-  // 3) Telli ezgi: Karplus-Strong, seyrek ve nefesli ritim
-  void pluck(double at, int midi, double vel) {
+  // 2) Yumuşak akustik arp / kalimba tınısı (bestelenmiş, bol nefes boşluklu cümleler)
+  void noteAt(double at, int midi, double vel) {
     final f = hz(midi);
-    final n = (_rate / f).round();
-    final buf = Float64List(n);
-    for (var k = 0; k < n; k++) {
-      buf[k] = (rnd.nextDouble() * 2 - 1);
-    }
-    final total = (_rate * 3.2).round();
+    final total = (_rate * 2.4).round();
     final start = (at * _rate).round();
-    var idx = 0;
-    var prev = 0.0;
     for (var k = 0; k < total; k++) {
-      final cur = buf[idx];
-      final next = buf[(idx + 1) % n];
-      // Sönümlü ortalama: parlak saldırı, sıcak kuyruk
-      buf[idx] = 0.996 * 0.5 * (cur + next);
-      // Hafif alçak geçiren süzgeç
-      prev = prev + 0.55 * (cur - prev);
-      final attack = math.min(1.0, k / 40);
-      addSample(start + k, prev * vel * attack * 0.22);
-      idx = (idx + 1) % n;
+      final t = k / _rate;
+      final attack = t < 0.012 ? 0.5 * (1 - math.cos(math.pi * t / 0.012)) : 1.0;
+      final v = (math.sin(2 * math.pi * f * t) * math.exp(-t * 2.2) +
+              0.24 * math.sin(2 * math.pi * f * 2.0 * t) * math.exp(-t * 5.5) +
+              0.07 * math.sin(2 * math.pi * f * 3.0 * t) * math.exp(-t * 11.0)) *
+          vel *
+          attack *
+          0.085;
+      addSample(start + k, v);
     }
   }
 
-  var pos = scale.length ~/ 2;
-  var t = beat * 2;
-  final end = bars * 4 * beat;
-  while (t < end - beat) {
-    // Küçük adımlarla rastgele yürüyüş, ara sıra sıçrama
-    final step = rnd.nextDouble() < 0.15 ? (rnd.nextBool() ? 3 : -3) : rnd.nextInt(5) - 2;
-    pos = (pos + step).clamp(0, scale.length - 1);
-    final vel = 0.6 + rnd.nextDouble() * 0.4;
-    pluck(t, scale[pos], vel);
-    // Ara sıra beşli ya da oktav eşliği
-    if (rnd.nextDouble() < 0.25) pluck(t + 0.02, scale[pos] - 12, vel * 0.5);
-    final r = rnd.nextDouble();
-    t += r < 0.45 ? beat : (r < 0.75 ? beat * 2 : (r < 0.9 ? beat * 0.5 : beat * 3));
+  for (var barGroup = 0; barGroup < 4; barGroup++) {
+    final phrase = melodyPhrases[(barGroup + rnd.nextInt(1)) % melodyPhrases.length];
+    final baseBeat = barGroup * 16.0 + 1.0;
+    for (var idx = 0; idx < phrase.length; idx++) {
+      final midi = phrase[idx];
+      if (midi < 0) continue;
+      noteAt(baseBeat + idx * 1.5 * beat, midi, 0.85);
+      if (idx == 0 || idx == 3) {
+        noteAt(baseBeat + idx * 1.5 * beat + 0.04, midi - 12, 0.45);
+      }
+    }
   }
 
   // 4) Schroeder yankısı (döngüsel tamponla dikişsiz)

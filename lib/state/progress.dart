@@ -40,11 +40,15 @@ class Progress extends ChangeNotifier {
   bool sound = true;
   bool powerSave = false;
   bool cornerIndex = false;
-  double dim = 0.32;
+  double dim = 0.05;
   bool largeTiles = true;
   bool highlightMatches = false;
   bool autoCompleteAuto = false;
   bool classicFlowerSeason = false;
+
+  /// false = Vita 5 taş yuvalı mod (varsayılan), true = tepsisiz klasik Mahjong.
+  bool classicSolitaire = false;
+  bool music = false;
   int gamesWon = 0;
   int bestSeconds = 0;
   int bestScore = 0;
@@ -106,7 +110,6 @@ class Progress extends ChangeNotifier {
     final k = '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
     return lastSpin != k && isUnlocked('wheel');
   }
-  bool music = true;
 
   /// Okunan durak hikâyeleri (durak numarası, turlar dahil).
   final Set<int> storiesSeen = {};
@@ -154,13 +157,13 @@ class Progress extends ChangeNotifier {
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
-    // Kural değişti (çiçek/mevsim artık yalnızca aynısıyla eşleşir):
-    // eski kurallarla kaydedilmiş yarım oyunlar oynanamaz hale gelebilir.
-    if ((_prefs!.getInt('rules') ?? 1) < 2) {
+    // Kural ve dizilim mimarisi Vita 5-taş yuvalı kademeli yapıya geçti:
+    // eski düz 10x8 kayıtlı yarım oyunları temizle ki yeni katmanlı tahta açılsın.
+    if ((_prefs!.getInt('rules') ?? 1) < 3) {
       for (final slot in ['adventure', 'free', 'daily']) {
         await _prefs!.remove('save_$slot');
       }
-      await _prefs!.setInt('rules', 2);
+      await _prefs!.setInt('rules', 3);
     }
     final raw = _prefs!.getString('progress');
     if (raw == null) return;
@@ -179,14 +182,13 @@ class Progress extends ChangeNotifier {
       powerSave = j['powerSave'] as bool? ?? false;
       cornerIndex = j['cornerIndex'] as bool? ?? false;
       final savedDim = (j['dim'] as num?)?.toDouble();
-      final dimMigrated = j['vitaDim'] as bool? ?? false;
-      dim = (savedDim == null || (!dimMigrated && (savedDim - 0.13).abs() < 0.005))
-          ? 0.32
-          : savedDim;
+      final cleanMigrated = j['vitaClean2'] as bool? ?? false;
+      dim = (!cleanMigrated || savedDim == null) ? 0.05 : savedDim;
       largeTiles = j['largeTiles'] as bool? ?? true;
       highlightMatches = j['highlightMatches'] as bool? ?? false;
       autoCompleteAuto = j['autoCompleteAuto'] as bool? ?? false;
       classicFlowerSeason = j['classicFS'] as bool? ?? false;
+      classicSolitaire = j['classicSolitaire'] as bool? ?? false;
       TileFace.groupFlowersAndSeasons = classicFlowerSeason;
       gamesWon = j['gamesWon'] as int? ?? 0;
       bestScore = j['bestScore'] as int? ?? 0;
@@ -206,7 +208,7 @@ class Progress extends ChangeNotifier {
       autoUpdate = j['autoUpdate'] as bool? ?? true;
       lastUpdateCheck = j['lastUpdateCheck'] as String? ?? '';
       updateSnooze = j['updateSnooze'] as String? ?? '';
-      music = j['music'] as bool? ?? true;
+      music = (j['vitaClean2'] as bool? ?? false) ? (j['music'] as bool? ?? false) : false;
       storiesSeen
         ..clear()
         ..addAll(((j['stories'] as List?) ?? []).cast<int>());
@@ -259,10 +261,12 @@ class Progress extends ChangeNotifier {
           'cornerIndex': cornerIndex,
           'dim': dim,
           'vitaDim': true,
+          'vitaClean2': true,
           'largeTiles': largeTiles,
           'highlightMatches': highlightMatches,
           'autoCompleteAuto': autoCompleteAuto,
           'classicFS': classicFlowerSeason,
+          'classicSolitaire': classicSolitaire,
           'gamesWon': gamesWon,
           'bestScore': bestScore,
           'powers': powerCounts,

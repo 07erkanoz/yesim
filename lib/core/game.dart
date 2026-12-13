@@ -30,6 +30,14 @@ class MatchEntry extends HistoryEntry {
   MatchEntry(this.a, this.b);
 }
 
+/// 5 taş yuvalı Vita modunda yapılan tek taş seçimi (eşleştiyse [matchedWith] dolu).
+class TrayEntry extends HistoryEntry {
+  final int slot;
+  final int? matchedWith;
+  final int matchedAtIndex;
+  TrayEntry(this.slot, {this.matchedWith, this.matchedAtIndex = 0});
+}
+
 class ShuffleEntry extends HistoryEntry {
   final List<int> before, after;
 
@@ -58,6 +66,12 @@ class Matched extends TapResult {
   Matched(this.a, this.b);
 }
 
+class PlacedInTray extends TapResult {
+  final int slot;
+  final bool full;
+  PlacedInTray(this.slot, {required this.full});
+}
+
 /// Kilitli taşa dokunuldu; engelleyen taşlar.
 class Blocked extends TapResult {
   final int slot;
@@ -69,13 +83,17 @@ class Ignored extends TapResult {}
 
 /// Bir oyunun tüm mantığı. Arayüzden bağımsız, saf Dart.
 class Game {
+  static const int trayCapacity = 5;
+
   final Layout layout;
   final int seed;
   final Geometry geo;
   final Board board;
+  final bool trayMode;
   final Rng _rng;
   final List<HistoryEntry> _undo = [];
   final List<HistoryEntry> _redo = [];
+  final List<int> tray = [];
   int? selected;
 
   /// Mevcut durum için bilinen bir çözüm (yoksa null). Her geçmiş girdisi
@@ -170,12 +188,17 @@ class Game {
   }
 
   Game._(this.layout, this.seed, this.geo, this.board, this._rng,
-      this._solution)
-      : initialFaces = List.of(board.faces);
+      this._solution, {this.trayMode = false})
+      : initialFaces = List.of(board.faces) {
+    board.topOnly = trayMode;
+  }
 
   /// Bilinen çözümüyle birlikte bir oyunun tahta kopyası (benzetim için).
   factory Game.fromBoard(Game g, Board b) {
-    final c = Game._(g.layout, g.seed, g.geo, b, Rng(g.seed ^ 0x55AA), g._solution == null ? null : List.of(g._solution!));
+    final c = Game._(g.layout, g.seed, g.geo, b, Rng(g.seed ^ 0x55AA),
+        g._solution == null ? null : List.of(g._solution!),
+        trayMode: g.trayMode);
+    c.tray.addAll(g.tray);
     return c;
   }
 
@@ -185,11 +208,17 @@ class Game {
         'slots': [for (final s in layout.slots) [s.x, s.y, s.z]],
         'faces0': initialFaces,
         'seed': seed,
+        'trayMode': trayMode,
         'specials': specials.map((k, v) => MapEntry('$k', v)),
         'hist': [
           for (final e in _undo)
             switch (e) {
               MatchEntry(:final a, :final b) => [a, b],
+              TrayEntry(:final slot, :final matchedWith, :final matchedAtIndex) => {
+                  't': slot,
+                  if (matchedWith != null) 'm': matchedWith,
+                  if (matchedWith != null) 'mi': matchedAtIndex,
+                },
               ShuffleEntry(:final after) => {'s': after},
             }
         ],
@@ -204,7 +233,8 @@ class Game {
     final geo = Geometry(layout);
     final faces0 = [for (final f in j['faces0'] as List) f as int];
     final seed = j['seed'] as int? ?? 0;
-    final g = Game._(layout, seed, geo, Board(geo, faces0), Rng(seed ^ 0x77), null);
+    final tm = j['trayMode'] as bool? ?? false;
+    final g = Game._(layout, seed, geo, Board(geo, faces0), Rng(seed ^ 0x77), null, trayMode: tm);
     ((j['specials'] as Map?) ?? {}).forEach((k, v) => g.specials[int.parse(k as String)] = v as int);
     g.specials.forEach((k, v) {
       if (v == Special.ice) g.board.ice.add(k);
@@ -215,8 +245,17 @@ class Game {
       if (h is List) {
         g._apply(MatchEntry(h[0] as int, h[1] as int));
       } else {
-        g._apply(ShuffleEntry(List.of(g.board.faces), [for (final f in (h as Map)['s'] as List) f as int],
-            Set.of(g.board.ice), Set.of(g.board.keys), Set.of(g.board.locks)));
+        final map = h as Map;
+        if (map.containsKey('t')) {
+          g._apply(TrayEntry(
+            map['t'] as int,
+            matchedWith: map['m'] as int?,
+            matchedAtIndex: map['mi'] as int? ?? 0,
+          ));
+        } else {
+          g._apply(ShuffleEntry(List.of(g.board.faces), [for (final f in map['s'] as List) f as int],
+              Set.of(g.board.ice), Set.of(g.board.keys), Set.of(g.board.locks)));
+        }
       }
     }
     return g;
@@ -228,6 +267,7 @@ class Game {
     Geometry? geometry,
     int? distinctGroups,
     double? difficulty,
+    bool trayMode = false,
   }) {
     final geo = geometry ?? Geometry(layout);
     final rng = Rng(seed);
@@ -235,8 +275,8 @@ class Game {
     final board = gen.newBoard(
       distinctGroups: distinctGroups,
       difficulty: difficulty,
-    );
-    return Game._(layout, seed, geo, board, rng, gen.lastSolution);
+    )..topOnly = trayMode;
+    return Game._(layout, seed, geo, board, rng, gen.lastSolution, trayMode: trayMode);
   }
 
   /// Oyuncu (a,b)'yi oynadıktan sonra bilinen çözümü günceller.
@@ -272,15 +312,30 @@ class Game {
     return c.isCleared;
   }
 
-  bool get isWon => board.isCleared;
-  bool get isStuck => !board.isCleared && !board.hasMoves;
+  int get activeTiles => board.remaining + tray.length;
+  bool get isTrayFull => trayMode && tray.length >= trayCapacity;
+  bool get isWon => board.isCleared && tray.isEmpty;
+  bool get isStuck => trayMode ? isTrayFull : (!board.isCleared && !board.hasMoves);
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
-  int get matchCount => _undo.whereType<MatchEntry>().length;
+  int get matchCount => _undo.where((e) => e is MatchEntry || (e is TrayEntry && e.matchedWith != null)).length;
 
   TapResult tap(int slot) {
     if (!board.present[slot]) return Ignored();
     if (!board.isFree(slot)) return Blocked(slot, board.blockersOf(slot));
+    if (trayMode) {
+      if (isTrayFull) return Ignored();
+      final mIdx = tray.indexWhere((t) => TileFace.matches(board.faces[t], board.faces[slot]));
+      _redo.clear();
+      selected = null;
+      if (mIdx >= 0) {
+        final m = tray[mIdx];
+        _apply(TrayEntry(slot, matchedWith: m, matchedAtIndex: mIdx));
+        return Matched(m, slot);
+      }
+      _apply(TrayEntry(slot));
+      return PlacedInTray(slot, full: tray.length >= trayCapacity);
+    }
     final sel = selected;
     if (sel == null) {
       selected = slot;
@@ -300,12 +355,36 @@ class Game {
     return Selected(slot);
   }
 
+  /// İki açık taşı doğrudan eşleştir (güçler ve sürükle-bırak için).
+  bool matchDirect(int a, int b) {
+    if (!board.canMatch(a, b)) return false;
+    _apply(MatchEntry(a, b));
+    _redo.clear();
+    selected = null;
+    return true;
+  }
+
   void _apply(HistoryEntry e, {List<Move>? shuffleSolution}) {
     _solutionStack.add(_solution);
     switch (e) {
       case MatchEntry(:final a, :final b):
         board.remove(a, b);
         _solution = _advanceSolution(_solution, a, b);
+      case TrayEntry(:final slot, :final matchedWith, :final matchedAtIndex):
+        board.removeOne(slot);
+        if (matchedWith != null) {
+          if (matchedAtIndex >= 0 &&
+              matchedAtIndex < tray.length &&
+              tray[matchedAtIndex] == matchedWith) {
+            tray.removeAt(matchedAtIndex);
+          } else {
+            tray.remove(matchedWith);
+          }
+          _solution = _advanceSolution(_solution, matchedWith, slot);
+        } else {
+          tray.add(slot);
+          _solution = null;
+        }
       case ShuffleEntry(:final after):
         board.faces.setAll(0, after);
         board.ice.clear();
@@ -323,6 +402,13 @@ class Game {
     switch (e) {
       case MatchEntry(:final a, :final b):
         board.restore(a, b);
+      case TrayEntry(:final slot, :final matchedWith, :final matchedAtIndex):
+        board.restoreOne(slot);
+        if (matchedWith != null) {
+          tray.insert(matchedAtIndex.clamp(0, tray.length), matchedWith);
+        } else {
+          tray.remove(slot);
+        }
       case ShuffleEntry(:final before, :final iceBefore, :final keysBefore, :final locksBefore):
         board.faces.setAll(0, before);
         board.ice.addAll(iceBefore);
@@ -344,6 +430,38 @@ class Game {
 
   /// Kalan taşları çözülebilir biçimde karıştırır.
   bool shuffle() {
+    if (trayMode && tray.isNotEmpty) {
+      final slots = board.presentSlots();
+      if (slots.isEmpty) return false;
+      final pool = [for (final s in slots) board.faces[s]];
+      _rng.shuffle(pool);
+      // Yuvadaki taşların eşlerini tahtanın en üst açık yuvalarına yerleştir ki
+      // karıştırma sonrası yuva hemen boşaltılabilsin.
+      final free = board.freeSlots();
+      _rng.shuffle(free);
+      var fi = 0;
+      for (final t in tray) {
+        if (fi >= free.length) break;
+        final pi = pool.indexWhere((f) => TileFace.matches(f, board.faces[t]));
+        if (pi >= 0) {
+          final targetSlotIdx = slots.indexOf(free[fi]);
+          if (targetSlotIdx >= 0) {
+            final tmp = pool[targetSlotIdx];
+            pool[targetSlotIdx] = pool[pi];
+            pool[pi] = tmp;
+            fi++;
+          }
+        }
+      }
+      final after = List.of(board.faces);
+      for (var k = 0; k < slots.length; k++) {
+        after[slots[k]] = pool[k];
+      }
+      _apply(ShuffleEntry(List.of(board.faces), after, Set.of(board.ice), Set.of(board.keys), Set.of(board.locks)));
+      _redo.clear();
+      selected = null;
+      return true;
+    }
     final gen = Generator(geo, _rng);
     final after = gen.reshuffle(board);
     if (after == null) return false;
@@ -390,6 +508,50 @@ class Game {
   /// taş açacak hamleyi önceliklendirir; çözücü karar veremezse mevcut
   /// hamlelerden en çok taş açanı seçer.
   Move? hint({int maxNodes = 50000}) {
+    if (trayMode) {
+      final free = board.freeSlots();
+      // 1) Önce yuvadaki bir taşı hemen temizleyecek açık taşı öner.
+      for (final t in tray) {
+        for (final b in free) {
+          if (TileFace.matches(board.faces[t], board.faces[b])) {
+            return (t, b);
+          }
+        }
+      }
+      // 2) Yuvada en az 2 boş yer varsa yüzeydeki en çok taş açan çifti öner.
+      if (tray.length <= trayCapacity - 2) {
+        final moves = board.availableMoves();
+        if (moves.isNotEmpty) {
+          var best = moves.first;
+          var bestScore = _moveUnlockScore(best.$1, best.$2);
+          for (var i = 1; i < moves.length; i++) {
+            final sc = _moveUnlockScore(moves[i].$1, moves[i].$2);
+            if (sc > bestScore) {
+              bestScore = sc;
+              best = moves[i];
+            }
+          }
+          return best;
+        }
+        // 3) Yüzeyde hazır çift yoksa, altından eş çıkaracak bir yüzey taşını öner.
+        if (free.isNotEmpty) {
+          final surfaceGroups = {for (final s in free) TileFace.matchGroup(board.faces[s]): s};
+          final trayGroups = {for (final t in tray) TileFace.matchGroup(board.faces[t]): t};
+          for (final a in free) {
+            for (final under in geo.covers[a]) {
+              if (!board.present[under]) continue;
+              final ug = TileFace.matchGroup(board.faces[under]);
+              if (trayGroups.containsKey(ug)) return (trayGroups[ug]!, a);
+              final mate = surfaceGroups[ug];
+              if (mate != null && mate != a) return (a, mate);
+              if (TileFace.matches(board.faces[a], board.faces[under])) return (a, under);
+            }
+          }
+          return (free.first, free.first);
+        }
+      }
+      return null;
+    }
     if (_solution == null) {
       final r = Solver.solve(board, maxNodes: maxNodes);
       if (r.status == Solvability.solvable) _solution = r.moves;
@@ -426,6 +588,36 @@ class Game {
   /// Otomatik Bitir için kalan tüm taşları temizleyen doğrulanmış hamle sırası.
   /// Üst üste binen, donmuş veya kilitli taş varken null döner.
   List<Move>? autoCompletePlan() {
+    if (isWon || isTrayFull) return null;
+    if (trayMode) {
+      if (activeTiles > 14) return null;
+      for (var i = 0; i < board.size; i++) {
+        if (!board.present[i]) continue;
+        if (board.isCovered(i) || board.isFrozen(i) || board.isLocked(i)) {
+          return null;
+        }
+      }
+      final remBoard = List<int>.of(board.presentSlots());
+      final plan = <Move>[];
+      // Önce yuvadaki taşları eşleriyle eşleştir.
+      for (final t in tray) {
+        final idx = remBoard.indexWhere((b) => TileFace.matches(board.faces[t], board.faces[b]));
+        if (idx < 0) return null;
+        plan.add((t, remBoard.removeAt(idx)));
+      }
+      // Kalan tahta taşlarını gruplarına göre çiftle.
+      final byGroup = <int, List<int>>{};
+      for (final b in remBoard) {
+        byGroup.putIfAbsent(TileFace.matchGroup(board.faces[b]), () => []).add(b);
+      }
+      for (final g in byGroup.values) {
+        if (g.length.isOdd) return null;
+        for (var k = 0; k + 1 < g.length; k += 2) {
+          plan.add((g[k], g[k + 1]));
+        }
+      }
+      return plan.isEmpty ? null : plan;
+    }
     if (board.isCleared) return null;
     var allFree = true;
     for (var i = 0; i < board.size; i++) {
@@ -480,6 +672,15 @@ class Game {
 
   /// Çözülebilir son duruma kadar geri alır. Geri alınan adım sayısı.
   int rewindToSolvable({int maxNodes = 50000}) {
+    if (trayMode) {
+      var steps = 0;
+      while (_undo.isNotEmpty && (isTrayFull || tray.isNotEmpty)) {
+        undo();
+        steps++;
+        if (!isTrayFull && steps >= 2) break;
+      }
+      return steps;
+    }
     var steps = 0;
     while (_undo.isNotEmpty &&
         solvability(maxNodes: maxNodes) == Solvability.unsolvable) {

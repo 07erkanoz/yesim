@@ -104,14 +104,14 @@ Cam3D buildCam(BoardController c, Size size) {
       }
     }
   }
-  final pad = boardFitPadding(size, large: c.largeTiles);
+  final avail = boardSafeArea(size, trayMode: c.game.trayMode, large: c.largeTiles);
   final fit = math.min(
-    (size.width - 2 * pad) / (bx1 - bx0),
-    (size.height - 2 * pad) / (by1 - by0),
+    avail.width / (bx1 - bx0),
+    avail.height / (by1 - by0),
   );
   cam.k = math.min(fit, maxAutoFitScale(size, large: c.largeTiles)) * c.userZoom;
-  cam.sx0 = size.width / 2 - cam.k * (bx0 + bx1) / 2 - c.userPan.dx * cam.k;
-  cam.sy0 = size.height / 2 - cam.k * (by0 + by1) / 2 - c.userPan.dy * cam.k;
+  cam.sx0 = avail.center.dx - cam.k * (bx0 + bx1) / 2 - c.userPan.dx * cam.k;
+  cam.sy0 = avail.center.dy - cam.k * (by0 + by1) / 2 - c.userPan.dy * cam.k;
   return cam;
 }
 
@@ -277,13 +277,8 @@ void paint3d(Canvas canvas, Size size, BoardController c, TileArt a, double dim,
     final v = c.vis[i];
     final free = board.isFree(i);
     if (!free && dim > 0 && !b.back) {
-      canvas.drawPath(topPath, Paint()..color = Color.fromRGBO(18, 28, 38, dim * b.alpha));
-      canvas.drawPath(topPath, Paint()..color = Color.fromRGBO(125, 134, 142, dim * 0.28 * b.alpha));
-    } else if (free && !b.back) {
-      canvas.drawPath(topPath, Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(1.0, cam.k * 1.8)
-        ..color = Color.fromRGBO(255, 255, 248, 0.75 * b.alpha));
+      // Koyu gri boyamak yerine çok hafif, temiz soğuk-porselen gölge tonu
+      canvas.drawPath(topPath, Paint()..color = Color.fromRGBO(175, 196, 188, (dim * 0.55).clamp(0.0, 0.22) * b.alpha));
     }
     final sp = c.game.specialOf(i);
     if (!b.back && board.ice.contains(i) && board.isFrozen(i)) {

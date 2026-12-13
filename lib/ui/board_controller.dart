@@ -9,16 +9,54 @@ import '../audio/sfx.dart';
 import '../core/board.dart';
 import '../core/game.dart';
 import '../core/layout.dart';
+import '../core/tile.dart';
 import 'board_3d.dart' show hitTest3d;
 
 /// Tahta uzayı ölçüleri (taş genişliği 100 birim; katman ofseti Vita tarzı dikey ağırlıklı).
 const double kW = 100, kH = 130, kDx = 3, kDy = 13, kD = kDy;
 
 double boardFitPadding(Size size, {bool large = false}) =>
-    math.min(large ? 6.0 : 11.0, size.shortestSide * (large ? .015 : .024));
+    math.max(16.0, size.shortestSide * (large ? .068 : .085));
 
 double maxAutoFitScale(Size size, {bool large = false}) =>
-    math.min(size.shortestSide / (large ? 2.55 : 3.15), large ? 225.0 : 195.0) / kW;
+    math.min(size.shortestSide / (large ? 3.2 : 3.7), large ? 175.0 : 155.0) / kW;
+
+/// Ekran boyutuna göre üstteki 5 gözlü ahşap yuvanın görünüm dikdörtgeni.
+Rect vitaTrayRect(Size size) {
+  if (size.isEmpty) return Rect.zero;
+  final slotW = math.min(48.0, math.min((size.width - 52) / Game.trayCapacity, size.height * 0.082));
+  final slotH = slotW * 1.3;
+  final w = slotW * Game.trayCapacity + 24;
+  final h = slotH + 16;
+  return Rect.fromCenter(center: Offset(size.width / 2, 6 + h / 2), width: w, height: h);
+}
+
+Rect vitaTraySlotRect(Size size, int index) {
+  final tr = vitaTrayRect(size);
+  final slotW = (tr.width - 24) / Game.trayCapacity;
+  final slotH = tr.height - 16;
+  return Rect.fromLTWH(
+    tr.left + 12 + index * slotW + 2,
+    tr.top + 8,
+    slotW - 4,
+    slotH,
+  );
+}
+
+/// Tahtanın ekran içinde yerleşeceği güvenli alan (üst ahşap yuvanın altı + yeşil keçe kenar boşluğu).
+Rect boardSafeArea(Size size, {required bool trayMode, required bool large}) {
+  if (size.isEmpty) return Rect.zero;
+  final side = boardFitPadding(size, large: large);
+  final top = trayMode ? (vitaTrayRect(size).bottom + math.max(12.0, size.height * 0.025)) : side;
+  final bottom = math.max(14.0, size.height * 0.04);
+  if (viewHeightTooSmall(size, top, bottom)) {
+    return Rect.fromLTRB(8, trayMode ? vitaTrayRect(size).bottom + 4 : 6, size.width - 8, size.height - 6);
+  }
+  return Rect.fromLTRB(side, top, size.width - side, size.height - bottom);
+}
+
+bool viewHeightTooSmall(Size s, double top, double bottom) =>
+    s.height - top - bottom < 80 || s.width < 120;
 
 enum BoardEvent { won, stuck, matched, changed }
 
@@ -85,6 +123,15 @@ class FloatText {
   FloatText(this.p, this.text, this.color);
 }
 
+/// Tahtadan üstteki 5 gözlü ahşap yuvaya uçan taş (ekran koordinatında).
+class TrayFlyer {
+  final int slot, face;
+  final Rect fromView;
+  final int targetIndex;
+  double t = 0;
+  static const double duration = 0.22;
+  TrayFlyer(this.slot, this.face, this.fromView, this.targetIndex);
+}
 /// Eşleşen ve tahtadan uçarak ayrılan taş.
 class Flyer {
   final int slot, face;
@@ -122,6 +169,8 @@ class BoardController extends ChangeNotifier {
   late List<int> shownFaces;
   late List<int> drawOrder;
   final List<Flyer> flyers = [];
+  final List<TrayFlyer> trayFlyers = [];
+  final Map<int, double> traySlotX = {};
   final List<Particle> particles = [];
   final List<Ring> rings = [];
   final List<FloatText> texts = [];
@@ -335,6 +384,8 @@ class BoardController extends ChangeNotifier {
   void newGame(Game g) {
     game = g;
     flyers.clear();
+    trayFlyers.clear();
+    traySlotX.clear();
     particles.clear();
     rings.clear();
     texts.clear();
@@ -446,17 +497,18 @@ class BoardController extends ChangeNotifier {
 
   Rect _fitCamera(Rect content) {
     if (viewSize.isEmpty) return content;
-    final padding = boardFitPadding(viewSize, large: largeTiles);
-    final horizontal = (viewSize.width - 2 * padding) / content.width;
-    final vertical = (viewSize.height - 2 * padding) / content.height;
+    final avail = boardSafeArea(viewSize, trayMode: game.trayMode, large: largeTiles);
+    final horizontal = avail.width / content.width;
+    final vertical = avail.height / content.height;
     final scale = math.min(
       math.min(horizontal, vertical),
       maxAutoFitScale(viewSize, large: largeTiles),
     );
-    return Rect.fromCenter(
-      center: content.center,
-      width: viewSize.width / scale,
-      height: viewSize.height / scale,
+    return Rect.fromLTWH(
+      content.center.dx - avail.center.dx / scale,
+      content.center.dy - avail.center.dy / scale,
+      viewSize.width / scale,
+      viewSize.height / scale,
     );
   }
 
@@ -645,7 +697,13 @@ class BoardController extends ChangeNotifier {
     if (i == null) return;
     _clearHint();
     _freeBefore = board.freeSlots().toSet();
+    final prevTray = game.trayMode ? List<int>.of(game.tray) : const <int>[];
     final r = game.tap(i);
+    _lastMatchedTrayIdx = null;
+    if (r is Matched && game.trayMode) {
+      final idx = prevTray.indexOf(r.a);
+      _lastMatchedTrayIdx = idx >= 0 ? idx : 0;
+    }
     switch (r) {
       case Selected(:final slot):
         vis[slot].pop = popDur;
@@ -655,8 +713,10 @@ class BoardController extends ChangeNotifier {
         HapticFeedback.selectionClick();
       case Deselected():
         Sfx.instance.undo();
+      case PlacedInTray(:final slot, :final full):
+        _onPlacedInTray(slot, full: full);
       case Matched(:final a, :final b):
-        _onMatch(a, b);
+        _onMatch(a, b, fromTraySlot: game.trayMode ? _lastMatchedTrayIdx : null);
       case Blocked(:final slot, :final blockers):
         vis[slot].shake = 0.26;
         if (board.isFrozen(slot)) Sfx.instance.iceTap();
@@ -715,10 +775,9 @@ class BoardController extends ChangeNotifier {
       if (board.canMatch(src, dst)) {
         _clearHint();
         _freeBefore = board.freeSlots().toSet();
-        game.selected = null;
-        game.tap(src);
-        final r = game.tap(dst);
-        if (r is Matched) _onMatch(src, dst);
+        if (game.matchDirect(src, dst)) {
+          _onMatch(src, dst);
+        }
       } else if (!board.isFree(dst)) {
         vis[dst].shake = 0.26;
         if (board.isFrozen(dst)) Sfx.instance.iceTap();
@@ -753,7 +812,56 @@ class BoardController extends ChangeNotifier {
     _kick();
   }
 
-  Set<int> _freeBefore = {};
+  int? _lastMatchedTrayIdx;
+
+  Rect _boardRectOfTrayIdx(int idx) {
+    if (viewSize.isEmpty) return slotRect(0);
+    final vr = vitaTraySlotRect(viewSize, idx.clamp(0, Game.trayCapacity - 1));
+    final tl = toBoard(vr.topLeft);
+    return Rect.fromLTWH(tl.dx, tl.dy, kW, kH);
+  }
+
+  void _onPlacedInTray(int slot, {required bool full}) {
+    final idx = game.tray.indexOf(slot);
+    if (!viewSize.isEmpty && idx >= 0) {
+      final r = slotRect(slot);
+      final tl = toView(r.topLeft);
+      final fromV = Rect.fromLTWH(tl.dx, tl.dy, kW * scale, kH * scale);
+      trayFlyers.add(TrayFlyer(slot, shownFaces[slot], fromV, idx));
+      traySlotX[slot] = vitaTraySlotRect(viewSize, idx).left;
+    }
+    Sfx.instance.select(pan: _pan(slot));
+    HapticFeedback.selectionClick();
+    _revealNewlyFree();
+    onEvent?.call(BoardEvent.changed);
+    Future<void>.delayed(const Duration(milliseconds: 230), () {
+      _thawCheck();
+      _unlockCheck();
+      _maybeRefit();
+      if (full && game.isTrayFull) {
+        Sfx.instance.blocked();
+        onEvent?.call(BoardEvent.stuck);
+      }
+      _kick();
+    });
+  }
+
+  void _revealNewlyFree() {
+    final nowFree = board.freeSlots();
+    var k = 0;
+    for (final i in nowFree) {
+      if (_freeBefore.contains(i)) continue;
+      vis[i]
+        ..glint = 0
+        ..glintDelay = 0.22 + k * 0.06
+        ..pop = popDur + 0.22 + k * 0.06;
+      if (game.specialOf(i) == Special.mystery && !revealed.contains(i)) {
+        revealed.add(i);
+        vis[i].reveal = -0.3 - k * 0.06;
+      }
+      k++;
+    }
+  }
 
   static const _praise = {
     3: 'Güzel!',
@@ -762,20 +870,28 @@ class BoardController extends ChangeNotifier {
     10: 'Efsane!',
   };
 
-  void _onMatch(int a, int b) {
+  Set<int> _freeBefore = {};
+
+  void _onMatch(int a, int b, {int? fromTraySlot}) {
     combo = (time - _lastMatchTime < comboWindow) ? combo + 1 : 1;
     _lastMatchTime = time;
     lastActionTime = time;
     final gained = 100 * math.min<int>(combo, 10);
     score += gained;
     _scoreStack.add(gained);
-    final ra = slotRect(a), rb = slotRect(b);
-    final meet = Offset.lerp(ra.center, rb.center, 0.5)! + const Offset(0, -kH * 0.25);
+    trayFlyers.removeWhere((f) => f.slot == a || f.slot == b);
+    traySlotX.remove(a);
+    traySlotX.remove(b);
+    final ra = fromTraySlot != null ? _boardRectOfTrayIdx(fromTraySlot) : slotRect(a);
+    final rb = slotRect(b);
+    final meet = fromTraySlot != null
+        ? Offset.lerp(ra.center, rb.center, 0.28)!
+        : Offset.lerp(ra.center, rb.center, 0.5)! + const Offset(0, -kH * 0.25);
     final aLeft = ra.center.dx <= rb.center.dx;
     flyers
       ..add(Flyer(a, shownFaces[a], ra.topLeft, meet, aLeft ? -1 : 1))
       ..add(Flyer(b, shownFaces[b], rb.topLeft, meet, aLeft ? 1 : -1));
-    Sfx.instance.match(combo, pan: _pan(a));
+    Sfx.instance.match(combo, pan: _pan(b));
     HapticFeedback.mediumImpact();
     if (combo >= 2) {
       final word = _praise[combo] ?? (combo >= 5 ? 'Süper Kombo!' : null);
@@ -787,21 +903,7 @@ class BoardController extends ChangeNotifier {
       ));
     }
     if (combo >= 3) shakeAmp = math.min(4.0 + combo * 1.5, 14);
-    // Bu eşleşmeyle serbest kalan taşlar: ışık süzülür, hafifçe zıplar.
-    final nowFree = board.freeSlots();
-    var k = 0;
-    for (final i in nowFree) {
-      if (_freeBefore.contains(i)) continue;
-      vis[i]
-        ..glint = 0
-        ..glintDelay = 0.3 + k * 0.07
-        ..pop = popDur + 0.3 + k * 0.07;
-      if (game.specialOf(i) == Special.mystery && !revealed.contains(i)) {
-        revealed.add(i);
-        vis[i].reveal = -0.35 - k * 0.07; // kısa bekleme, sonra dönüş
-      }
-      k++;
-    }
+    _revealNewlyFree();
     // Özel taş ödülleri
     for (final i in [a, b]) {
       final sp = game.specialOf(i);
@@ -908,6 +1010,23 @@ class BoardController extends ChangeNotifier {
             ..hidden = true;
           flyers.add(Flyer(i, shownFaces[i], r.topLeft, meet, side, returning: true));
         }
+      case TrayEntry(:final slot, :final matchedWith, :final matchedAtIndex):
+        trayFlyers.removeWhere((f) => f.slot == slot);
+        traySlotX.remove(slot);
+        shownFaces[slot] = board.faces[slot];
+        if (matchedWith != null) {
+          if (_scoreStack.isNotEmpty) {
+            score = math.max<int>(0, score - _scoreStack.removeLast());
+          }
+          flyers.removeWhere((f) => f.slot == slot || f.slot == matchedWith);
+          shownFaces[matchedWith] = board.faces[matchedWith];
+        }
+        final targetRect = slotRect(slot);
+        final fromTray = _boardRectOfTrayIdx(matchedAtIndex);
+        vis[slot]
+          ..appear = 1
+          ..hidden = true;
+        flyers.add(Flyer(slot, shownFaces[slot], targetRect.topLeft, fromTray.center, 1, returning: true));
       case ShuffleEntry():
         _startShuffleAnim();
     }
@@ -929,6 +1048,12 @@ class BoardController extends ChangeNotifier {
     switch (e) {
       case MatchEntry(:final a, :final b):
         _onMatch(a, b);
+      case TrayEntry(:final slot, :final matchedWith, :final matchedAtIndex):
+        if (matchedWith != null) {
+          _onMatch(matchedWith, slot, fromTraySlot: matchedAtIndex);
+        } else {
+          _onPlacedInTray(slot, full: game.isTrayFull);
+        }
       case ShuffleEntry():
         _startShuffleAnim();
     }
@@ -946,13 +1071,15 @@ class BoardController extends ChangeNotifier {
     }
     hintsUsed++;
     _clearHint();
-    vis[m.$1].hint = true;
-    vis[m.$2].hint = true;
+    if (board.present[m.$1]) vis[m.$1].hint = true;
+    if (board.present[m.$2]) vis[m.$2].hint = true;
     hintPair = m;
     hintStart = time;
-    for (final i in [m.$1, m.$2]) {
-      rings.add(Ring(slotRect(i).center, const Color(0xFF9BF0D4)));
-      vis[i].pop = popDur;
+    for (final i in {m.$1, m.$2}) {
+      if (board.present[i]) {
+        rings.add(Ring(slotRect(i).center, const Color(0xFF9BF0D4)));
+        vis[i].pop = popDur;
+      }
     }
     Sfx.instance.hint();
     _kick();
@@ -1010,20 +1137,52 @@ class BoardController extends ChangeNotifier {
   void _forceMatch(int a, int b) {
     _freeBefore = board.freeSlots().toSet();
     game.selected = null;
+    if (game.trayMode) {
+      final trayIdx = game.tray.indexOf(a);
+      if (trayIdx >= 0 && board.present[b]) {
+        final r = game.tap(b);
+        if (r is Matched) _onMatch(r.a, r.b, fromTraySlot: trayIdx);
+        _updateLiftTargets();
+        return;
+      }
+      if (board.present[a] && board.present[b] && game.matchDirect(a, b)) {
+        _onMatch(a, b);
+        _updateLiftTargets();
+        return;
+      }
+    }
     game.tap(a);
     final r = game.tap(b);
     if (r is Matched) _onMatch(a, b);
     _updateLiftTargets();
   }
 
-  /// Yıldırım: çözüm yolundaki ilk çifte gökten şimşek düşer.
+  /// Yıldırım: açık ya da yuvadaki bir çifti şimşekle doğrudan yok eder.
   bool powerLightning() {
     if (_won || shuffleT >= 0) return false;
-    final m = game.hint(maxNodes: 30000);
+    (int, int)? m;
+    if (game.trayMode) {
+      // Önce yuvadaki bir taşın tahtadaki herhangi bir eşini bul; yoksa tahtadan açık bir çift seç.
+      final present = board.presentSlots();
+      for (final t in game.tray) {
+        final mate = present
+            .where((b) => TileFace.matches(board.faces[b], board.faces[t]))
+            .firstOrNull;
+        if (mate != null) {
+          m = (t, mate);
+          break;
+        }
+      }
+      m ??= board.availableMoves().firstOrNull;
+    } else {
+      m = game.hint(maxNodes: 30000);
+    }
     if (m == null) return false;
+    final pair = m;
     _clearHint();
-    for (final i in [m.$1, m.$2]) {
-      final target = slotRect(i).center;
+    for (final i in [pair.$1, pair.$2]) {
+      final trayIdx = game.tray.indexOf(i);
+      final target = trayIdx >= 0 ? _boardRectOfTrayIdx(trayIdx).center : slotRect(i).center;
       final pts = <Offset>[Offset(target.dx + (_rnd.nextDouble() - 0.5) * kW * 2, camera.top - kH)];
       const segs = 9;
       for (var k = 1; k < segs; k++) {
@@ -1039,7 +1198,9 @@ class BoardController extends ChangeNotifier {
     HapticFeedback.heavyImpact();
     Sfx.instance.blocked();
     Future<void>.delayed(const Duration(milliseconds: 170), () {
-      if (board.present[m.$1] && board.present[m.$2]) _forceMatch(m.$1, m.$2);
+      if ((board.present[pair.$1] || game.tray.contains(pair.$1)) && board.present[pair.$2]) {
+        _forceMatch(pair.$1, pair.$2);
+      }
     });
     _kick();
     return true;
@@ -1166,8 +1327,17 @@ class BoardController extends ChangeNotifier {
     if (dragSource != null || comboRemaining > 0) return true;
     if (tutorialPair != null) return true;
     if ((parallax - _parallaxTarget).distance > 0.002) return true;
-    if (flyers.isNotEmpty || particles.isNotEmpty || rings.isNotEmpty || texts.isNotEmpty) {
+    if (flyers.isNotEmpty || trayFlyers.isNotEmpty || particles.isNotEmpty || rings.isNotEmpty || texts.isNotEmpty) {
       return true;
+    }
+    if (game.trayMode && !viewSize.isEmpty) {
+      for (var idx = 0; idx < game.tray.length; idx++) {
+        final t = game.tray[idx];
+        final cur = traySlotX[t];
+        if (cur != null && (cur - vitaTraySlotRect(viewSize, idx).left).abs() > 0.4) {
+          return true;
+        }
+      }
     }
     for (final v in vis) {
       if (v.appear < 1 || v.shake > 0 || v.flash > 0 || v.hint || v.pop > 0 || v.glint >= 0 || v.reveal < 1 ||
@@ -1221,11 +1391,24 @@ class BoardController extends ChangeNotifier {
     }
     while (_autoQueue.isNotEmpty && time >= _autoQueue.first.$1) {
       final (_, a, b) = _autoQueue.removeAt(0);
-      if (board.present[a] && board.present[b] && board.canMatch(a, b)) {
+      if ((board.present[a] || game.tray.contains(a)) && board.present[b]) {
         _forceMatch(a, b);
       }
       if (_autoQueue.isEmpty) {
         autoCompleting = false;
+      }
+    }
+    for (final tf in trayFlyers) {
+      tf.t += dt / TrayFlyer.duration;
+    }
+    trayFlyers.removeWhere((tf) => tf.t >= 1);
+    if (game.trayMode && !viewSize.isEmpty) {
+      final kSlide = 1 - math.exp(-dt * 18);
+      for (var idx = 0; idx < game.tray.length; idx++) {
+        final t = game.tray[idx];
+        final target = vitaTraySlotRect(viewSize, idx).left;
+        final cur = traySlotX[t] ?? target;
+        traySlotX[t] = cur + (target - cur) * kSlide;
       }
     }
     if (lantern.isNotEmpty && time >= lanternUntil) lantern.clear();

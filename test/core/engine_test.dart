@@ -274,4 +274,52 @@ void main() {
     }
     expect(easyOpen, greaterThan(hardOpen));
   });
+
+  test('5 taş yuvalı Vita modu: üstü açık her taş yuvaya çıkar, eşleşir ve 5 farklı taşta dolar', () {
+    final g = Game.newGame(turtle, 9, trayMode: true);
+    expect(g.trayMode, isTrue);
+    // Yanları kapalı ama üstü boş taşlar da Vita modunda serbest olmalı.
+    for (var i = 0; i < g.board.size; i++) {
+      expect(g.board.isFree(i), !g.board.isCovered(i));
+    }
+
+    // Aynı yüzlü iki açık taşı art arda seçince ilki yuvaya gider, ikincisi eşleşip yuvayı boşaltır.
+    final pair = g.board.availableMoves().first;
+    expect(g.tap(pair.$1), isA<PlacedInTray>());
+    expect(g.tray, [pair.$1]);
+    expect(g.tap(pair.$2), isA<Matched>());
+    expect(g.tray, isEmpty);
+
+    // Geri alma: önce eşleşmeyi bozup ilk taşı yuvaya döndürür, ikinci geri almada tahtaya indirir.
+    g.undo();
+    expect(g.tray, [pair.$1]);
+    g.undo();
+    expect(g.tray, isEmpty);
+
+    // 5 farklı yüzlü açık taş seçilirse 5. taşta yuva dolar (isTrayFull).
+    final seenGroups = <int>{};
+    final fiveDistinct = <int>[];
+    for (final s in g.board.freeSlots()) {
+      final grp = TileFace.matchGroup(g.board.faces[s]);
+      if (seenGroups.add(grp)) {
+        fiveDistinct.add(s);
+        if (fiveDistinct.length == 5) break;
+      }
+    }
+    expect(fiveDistinct.length, 5);
+    for (var k = 0; k < 4; k++) {
+      final r = g.tap(fiveDistinct[k]);
+      expect(r, isA<PlacedInTray>());
+      expect(g.isTrayFull, isFalse);
+    }
+    final fifth = g.tap(fiveDistinct[4]);
+    expect(fifth, isA<PlacedInTray>());
+    expect((fifth as PlacedInTray).full, isTrue);
+    expect(g.isTrayFull, isTrue);
+    expect(g.isStuck, isTrue);
+
+    // Geri sarma ile yuva boşaltılıp oyuna devam edilebilir.
+    expect(g.rewindToSolvable(), greaterThan(0));
+    expect(g.isTrayFull, isFalse);
+  });
 }

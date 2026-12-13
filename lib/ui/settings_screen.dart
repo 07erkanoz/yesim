@@ -73,6 +73,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onChanged: (v) => _set((p) => p.powerSave = v),
                 ),
                 SwitchListTile(
+                  title: const Text('5 taş yuvalı Vita modu', style: style),
+                  subtitle: const Text('Üstü açık taşlar 5 gözlü ahşap yuvada ikili eşleşir (kapatılırsa klasik yan-kilitli Mahjong)', style: sub),
+                  value: !p.classicSolitaire,
+                  onChanged: (v) {
+                    _set((p) => p.classicSolitaire = !v);
+                    for (final slot in ['adventure', 'free', 'daily']) {
+                      p.clearGame(slot);
+                    }
+                  },
+                ),
+                SwitchListTile(
                   title: const Text('Büyük taşlar', style: style),
                   subtitle: const Text('Taşları ekrana daha iri ve okunaklı sığdırır (Vita tarzı)', style: sub),
                   value: p.largeTiles,
@@ -111,11 +122,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
                 ListTile(
-                  title: Text('Kilitli taşları karart (%${(p.dim * 100).round()})', style: style),
+                  title: Text('Alt katman gölge tonu (%${(p.dim * 100).round()})', style: style),
                   subtitle: Slider(
-                    value: p.dim.clamp(0.0, 0.55),
-                    max: 0.55,
-                    divisions: 11,
+                    value: p.dim.clamp(0.0, 0.35),
+                    max: 0.35,
+                    divisions: 7,
                     onChanged: (v) => _set((p) => p.dim = v),
                   ),
                 ),
@@ -163,8 +174,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           p.shuffles = 2;
                           p.tileSet = 'klasik';
                           p.theme = 'yesim';
-                          p.dim = 0.32;
+                          p.dim = 0.05;
                           p.largeTiles = true;
+                          p.classicSolitaire = false;
                         });
                       }
                     },

@@ -247,21 +247,43 @@ LevelSpec _build(int n) {
   final pool = _themePools[chIdx % _themePools.length];
   Layout lay;
   if (n <= 3) {
-    lay = generateLayout('seviye_$n', 'Bölüm $n',
-        GenParams(cols: 4, rows: 4 + n - 1, layers: 1, shape: n == 3 ? 'elmas' : 'kare', seed: n));
+    lay = generateLayout(
+      'seviye_$n',
+      'Bölüm $n',
+      GenParams(
+        cols: 4,
+        rows: 4 + (n > 1 ? 1 : 0),
+        layers: n == 1 ? 2 : 3,
+        shape: n == 3 ? 'elmas' : 'oval',
+        shrink: 0.14,
+        offsetChance: 1.0,
+        seed: n,
+      ),
+    );
   } else {
     // Havuzda sırayla dön: art arda iki bölüm aynı biçimi almaz.
     var pick = pool[(n + chIdx * 2) % pool.length];
-    // Usta bölümleri her zaman büyük, katmanlı, yordamsal tahta
-    if (boss && pick.startsWith('p:')) pick = pool.firstWhere((e) => !e.startsWith('p:'), orElse: () => 'kare');
+    if (boss && pick.startsWith('p:')) {
+      pick = pool.firstWhere((e) => !e.startsWith('p:'), orElse: () => 'oval');
+    }
     if (pick.startsWith('p:')) {
       final key = pick.substring(2);
-      lay = pictogramLayout('seviye_$n', pictogramNames[key] ?? 'Bölüm $n', pictograms[key]!,
-          maxHeight: (1 + d * 4.5).round().clamp(1, 5), cap: d > 0.3);
+      lay = pictogramLayout(
+        'seviye_$n',
+        pictogramNames[key] ?? 'Bölüm $n',
+        pictograms[key]!,
+        maxHeight: (2 + d * 3.5).round().clamp(2, 5),
+        cap: true,
+        stagger: true,
+      );
     } else {
-      final cols = boss ? 8 : (4 + d * 4.5 + r.nextDouble() * 0.9).floor().clamp(4, 8);
-      final rows = boss ? 10 : (cols + 2 + r.nextInt(2)).clamp(5, 10);
-      final layers = boss ? (3 + d * 2.5).round().clamp(3, 5) : (1 + d * 4.2 + r.nextDouble() * 0.8).floor().clamp(1, 5);
+      // Vita tarzı: ekranı yatayda/dikeyde duvardan duvara boğmayan kompakt taban
+      // (4..6 sütun × 5..7 satır), yüksekliği üst üste yarım kaydırmalı katmanlarla kurar.
+      final cols = boss ? 6 : (4 + d * 2.1 + r.nextDouble() * 0.6).floor().clamp(4, 6);
+      final rows = boss ? 7 : (cols + 1 + r.nextInt(2)).clamp(5, 7);
+      final layers = boss
+          ? (5 + d * 2).round().clamp(5, 7)
+          : (3 + d * 3.2 + r.nextDouble() * 0.7).floor().clamp(3, 6);
       lay = generateLayout(
         'seviye_$n',
         'Bölüm $n',
@@ -269,30 +291,35 @@ LevelSpec _build(int n) {
           cols: cols,
           rows: rows,
           layers: layers,
-          shape: pick,
-          shrink: 0.16 + r.nextDouble() * 0.12,
-          offsetChance: 0.15 + d * 0.5,
+          shape: pick == 'kare' ? 'oval' : pick,
+          shrink: 0.10 + r.nextDouble() * 0.08,
+          offsetChance: 0.95,
           seed: n * 31 + 7,
         ),
       );
     }
-    // Zorluğa göre en az taş: küçük kalırsa havuzdaki yordamsal biçimlerle,
-    // gerekirse katman ekleyerek büyüt.
-    final minTiles = boss ? math.max(80, (40 + d * 100).round()) : (14 + d * 100).round();
+    // Zorluğa göre hedef taş sayısı: genişleyerek değil, katman derinliğiyle büyüt.
+    final minTiles = boss
+        ? math.max(64, (44 + d * 76).round())
+        : (18 + d * 86).round();
     if (lay.size < minTiles) {
-      final procs = [for (final e in pool) if (!e.startsWith('p:')) e, 'kare', 'oval'];
+      final procs = [for (final e in pool) if (!e.startsWith('p:') && e != 'kare') e, 'oval', 'elmas'];
       Layout? best;
       for (var k = 0; k < procs.length * 3 && (best == null || best.size < minTiles); k++) {
-        final cols = (5 + d * 3.5).round().clamp(5, 8) + (k ~/ procs.length);
-        final cand = generateLayout('seviye_$n', 'Bölüm $n', GenParams(
-          cols: cols.clamp(5, 8),
-          rows: (cols + 2).clamp(6, 10),
-          layers: (2 + d * 3.5).round().clamp(2, 5) + (k ~/ procs.length),
-          shape: procs[(n + k) % procs.length],
-          shrink: 0.16,
-          offsetChance: 0.2 + d * 0.4,
-          seed: n * 31 + k,
-        ));
+        final cols = (4 + d * 2.2 + (k ~/ procs.length) * 0.5).round().clamp(4, 6);
+        final cand = generateLayout(
+          'seviye_$n',
+          'Bölüm $n',
+          GenParams(
+            cols: cols,
+            rows: (cols + 1).clamp(5, 7),
+            layers: (3 + d * 3.5).round().clamp(3, 7) + (k ~/ procs.length),
+            shape: procs[(n + k) % procs.length],
+            shrink: 0.09,
+            offsetChance: 0.95,
+            seed: n * 31 + k,
+          ),
+        );
         if (best == null || cand.size > best.size) best = cand;
       }
       lay = best!;
