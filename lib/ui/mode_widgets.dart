@@ -18,7 +18,7 @@ void drawTileAt(Canvas c, TileArt a, int face, Rect top,
     ..color = Color.fromRGBO(255, 255, 255, alpha);
   void img(ui.Image i, Rect r) =>
       c.drawImageRect(i, Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble()), r, p);
-  img(a.shadow, Rect.fromLTWH(top.left - 7 * s, top.top - 4 * s, top.width + dx + 16 * s, top.height + dy + 20 * s));
+  img(a.shadow, Rect.fromLTWH(top.left - 19 * s, top.top - 17 * s, top.width + dx + 40 * s, top.height + dy + 44 * s));
   img(a.body, Rect.fromLTWH(top.left, top.top, top.width + dx, top.height + dy));
   img(back ? a.back : a.face(face), top);
   final rr = RRect.fromRectAndRadius(top, Radius.circular(top.width * 0.13));

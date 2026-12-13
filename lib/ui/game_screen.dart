@@ -885,6 +885,7 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final simple = prog.simpleMode;
     return Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.keyZ, control: true): _Undo(),
@@ -908,10 +909,12 @@ class _GameScreenState extends State<GameScreen> {
           child: Scaffold(
             body: Stack(
               children: [
-                const Positioned.fill(
-                  child: RepaintBoundary(
-                    child: CustomPaint(painter: _VitaFeltTablePainter()),
-                  ),
+                Positioned.fill(
+                  child: !simple
+                      ? RepaintBoundary(child: cfg.scenery)
+                      : const RepaintBoundary(
+                          child: CustomPaint(painter: _VitaFeltTablePainter()),
+                        ),
                 ),
                 SafeArea(
                   child: LayoutBuilder(

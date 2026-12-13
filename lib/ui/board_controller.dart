@@ -12,8 +12,8 @@ import '../core/layout.dart';
 import '../core/tile.dart';
 import 'board_3d.dart' show hitTest3d;
 
-/// Tahta uzayı ölçüleri (taş genişliği 100 birim; katman ofseti Vita tarzı dikey ağırlıklı).
-const double kW = 100, kH = 130, kDx = 3, kDy = 13, kD = kDy;
+/// Tahta uzayı ölçüleri (taş genişliği 100 birim; belirgin 3B sağ pah ve alt taban).
+const double kW = 100, kH = 130, kDx = 6, kDy = 16, kD = kDy;
 
 double boardFitPadding(Size size, {bool large = false}) =>
     math.max(16.0, size.shortestSide * (large ? .068 : .085));

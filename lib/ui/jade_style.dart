@@ -53,6 +53,74 @@ class ChapterScenery extends StatelessWidget {
       _ => const Color(0xFF8293C8),
     };
     final table = placement == SceneryPlacement.table;
+    if (table) {
+      final imgAlign = switch (stage) {
+        0 => const Alignment(-0.30, -0.22),
+        1 => const Alignment(0.32, -0.18),
+        2 => const Alignment(-0.22, 0.28),
+        _ => const Alignment(0.28, 0.24),
+      };
+      final baseDark = Color.lerp(Color(scene.bottom), const Color(0xFF061511), 0.35)!;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: baseDark),
+          Image.asset(
+            artwork(chapter.clamp(0, 23)),
+            fit: BoxFit.cover,
+            alignment: imgAlign,
+            filterQuality: FilterQuality.medium,
+            excludeFromSemantics: true,
+          ),
+          // Bölüm aşamasına göre çok zarif atmosferik ışık tonu (sabah, öğle, gün batımı, alacakaranlık)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  light.withValues(alpha: 0.14),
+                  Color(scene.top).withValues(alpha: 0.16),
+                  baseDark.withValues(alpha: 0.28),
+                ],
+              ),
+            ),
+          ),
+          // Ortadaki 3B taş yığınını ön plana çıkaran yumuşak odak hâlesi
+          // (kenarlardaki bölüm resmi canlı ve net görünmeye devam eder)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0, 0.05),
+                radius: 0.78,
+                colors: [
+                  baseDark.withValues(alpha: 0.34),
+                  baseDark.withValues(alpha: 0.16),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.58, 1.0],
+              ),
+            ),
+          ),
+          // Üst başlık ve alt araç çubuğu okunabilirliği için ince sinematik kenar geçişi
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x88061410),
+                  Color(0x00061410),
+                  Color(0x00061410),
+                  Color(0x80061410),
+                ],
+                stops: [0.0, 0.13, 0.86, 1.0],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return LayoutBuilder(
       builder: (context, bounds) {
         final landscape = bounds.maxWidth > 760;

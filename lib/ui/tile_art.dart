@@ -12,9 +12,9 @@ part 'tile_motifs.dart';
 /// Taş ölçüleri (tahta uzayı birimi).
 class TileMetrics {
   final double w, h, dx, dy;
-  const TileMetrics(this.w, this.h, this.dy, [double? dx]) : dx = dx ?? 3.0;
+  const TileMetrics(this.w, this.h, this.dy, [double? dx]) : dx = dx ?? 6.0;
   double get depth => dy;
-  double get radius => w * 0.108;
+  double get radius => w * 0.115;
 }
 
 /// Taş seti paleti. Her set gövde ve sembol renklerini ayrı tanımlar.
@@ -374,7 +374,7 @@ class TileArt {
   TileArt(this.m, this.dpr, {this.cornerIndex = false, this.palette = TilePalette.klasik}) {
     _p = palette;
     body = _record(m.w + m.dx, m.h + m.dy, _paintBody);
-    shadow = _record(m.w + m.dx + 16, m.h + m.dy + 20, _paintShadow);
+    shadow = _record(m.w + m.dx + 40, m.h + m.dy + 44, _paintShadow);
     back = _record(m.w, m.h, _paintBack);
     shine = _record(m.w * 0.6, m.h * 1.8, (c) {
       final w = m.w * 0.6, h = m.h * 1.8;
@@ -390,7 +390,11 @@ class TileArt {
   }
 
   void _paintBack(Canvas c) {
-    final top = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, m.w, m.h), Radius.circular(m.radius));
+    const gap = 1.4;
+    final top = RRect.fromRectAndRadius(
+      Rect.fromLTWH(gap, gap, m.w - gap * 2, m.h - gap * 2),
+      Radius.circular(m.radius),
+    );
     c.drawRRect(top, Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(m.w, m.h), [_p.jadeLight, _p.jade, _p.jadeDark], [0, 0.5, 1]));
     // Altın kakma: iç çerçeve ve ortada sekiz köşeli yıldız
     final gold = Paint()
@@ -471,60 +475,119 @@ class TileArt {
     }
   }
 
-  /// Gövde: Vita tarzı porselen beyaz üst yüz, temiz beyaz pah ve canlı yeşil 3B alt taban.
+  /// Gövde: Yan yana ve üst üste taşları jilet gibi ayıran 3B blok kalınlığı,
+  /// derz boşluğu, sağ-yan / ön-alt ışık farkı ve net koyu dış kontur.
   void _paintBody(Canvas c) {
+    const gap = 1.4;
     final r = Radius.circular(m.radius);
     final dx = m.dx, dy = m.dy;
-    final top = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, m.w, m.h), r);
+    final faceRect = Rect.fromLTWH(gap, gap, m.w - gap * 2, m.h - gap * 2);
+    final top = RRect.fromRectAndRadius(faceRect, r);
 
-    // Kalınlık: üstte temiz beyaz pah (%0..36), altta canlı yeşil taban (%36..100).
-    const steps = 16;
+    // En alt dış 3B taban koyu çerçevesi (üst üste ve yan yana taşları keskin ayırır)
+    c.drawRRect(
+      top.shift(Offset(dx, dy)).inflate(0.8),
+      Paint()..color = const Color(0xCC0D2419),
+    );
+
+    // 3B blok ekstrüzyonu: sağ yan duvar daha koyu gölgeli, alt ön dudak canlı ışıklı.
+    const steps = 18;
     for (var k = steps; k >= 1; k--) {
-      final t = k / steps; // 1 = en alt
-      final Color col;
-      if (t > 0.38) {
-        col = Color.lerp(_p.jadeLight, _p.jadeDark, ((t - 0.38) / 0.62).clamp(0.0, 1.0))!;
+      final t = k / steps; // 1 = en alt taban
+      final shifted = top.shift(Offset(dx * t, dy * t));
+      final Color frontCol;
+      final Color sideCol;
+      if (t > 0.36) {
+        final gt = ((t - 0.36) / 0.64).clamp(0.0, 1.0);
+        frontCol = Color.lerp(_p.jadeLight, _p.jade, gt)!;
+        sideCol = Color.lerp(_p.jade, _p.jadeDark, (gt * 0.85 + 0.15).clamp(0.0, 1.0))!;
       } else {
-        col = Color.lerp(_p.ivorySide, _p.ivorySideDark, (t / 0.38).clamp(0.0, 1.0))!;
+        final it = (t / 0.36).clamp(0.0, 1.0);
+        frontCol = Color.lerp(_p.ivorySide, _p.ivorySideDark, it * 0.7)!;
+        sideCol = Color.lerp(_p.ivorySideDark, const Color(0xFF93A69D), 0.45 + it * 0.45)!;
       }
-      c.drawRRect(top.shift(Offset(dx * t, dy * t)), Paint()..color = col);
+      c.drawRRect(
+        shifted,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset(shifted.left + shifted.width * 0.62, shifted.bottom),
+            Offset(shifted.right, shifted.top + shifted.height * 0.45),
+            [frontCol, sideCol],
+          ),
+      );
     }
-    c.drawRRect(
-        top.shift(Offset(dx, dy)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0
-          ..color = const Color(0x44000000));
 
-    // Üst yüz: lekesiz, ferah porselen beyazı
+    // Fildişi pah ile yeşil taban arasındaki ince parlak birleşim çizgisi
     c.drawRRect(
-        top,
-        Paint()
-          ..shader = ui.Gradient.linear(Offset.zero, Offset(0, m.h),
-              [_p.ivoryTop, _p.ivoryMid, _p.ivoryBottom], [0, 0.68, 1]));
+      top.shift(Offset(dx * 0.37, dy * 0.37)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = const Color(0x88FFFFFF),
+    );
 
-    // İnce porselen kenar ışığı ve net temas çizgisi
+    // 3B bloğun en dış kenar konturu
     c.drawRRect(
-        top.deflate(0.9),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = const Color(0xEEFFFFFF));
+      top.shift(Offset(dx, dy)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = const Color(0xBF0B2217),
+    );
+
+    // Üst yüz: hafif bombeli, pürüzsüz porselen beyazı
     c.drawRRect(
-        top,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0
-          ..color = _p.ivorySideDark.withValues(alpha: 0.85));
+      top,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          faceRect.topLeft,
+          faceRect.bottomRight,
+          [_p.ivoryTop, _p.ivoryMid, _p.ivoryBottom],
+          const [0.0, 0.62, 1.0],
+        ),
+    );
+
+    // Üst yüz iç pahı: sol-üst parlak ışık, sağ-alt yumuşak derinlik
+    c.drawRRect(
+      top.deflate(1.4),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..shader = ui.Gradient.linear(
+          faceRect.topLeft,
+          faceRect.bottomRight,
+          const [Color(0xFAFFFFFF), Color(0x44FFFFFF), Color(0x405A7268)],
+          const [0.0, 0.52, 1.0],
+        ),
+    );
+
+    // Üst yüzün 4 kenarını da beyaz taşlar üzerinde net gösteren keskin kontur
+    c.drawRRect(
+      top,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.1
+        ..color = const Color(0xFF4B645A),
+    );
   }
 
   void _paintShadow(Canvas c) {
-    final rect = Rect.fromLTWH(8, 8, m.w + m.dx, m.h + m.dy);
+    // 1) 360 derece çevresel temas gölgesi (üst ve sol kenarı da alttaki beyaz taştan ayırır)
+    final aoRect = Rect.fromLTWH(18, 18, m.w + m.dx + 4, m.h + m.dy + 4);
     c.drawRRect(
-        RRect.fromRectAndRadius(rect, Radius.circular(m.radius * 1.15)),
-        Paint()
-          ..color = const Color(0x6E00140A)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.5));
+      RRect.fromRectAndRadius(aoRect, Radius.circular(m.radius * 1.15)),
+      Paint()
+        ..color = const Color(0x9E00120A)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0),
+    );
+    // 2) Aşağı ve sağa düşen derin 3B katman gölgesi
+    final dropRect = Rect.fromLTWH(23, 26, m.w + m.dx + 3, m.h + m.dy + 4);
+    c.drawRRect(
+      RRect.fromRectAndRadius(dropRect, Radius.circular(m.radius * 1.2)),
+      Paint()
+        ..color = const Color(0xB8001008)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9.5),
+    );
   }
 }
 

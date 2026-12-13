@@ -309,21 +309,22 @@ class _BoardPainter extends CustomPainter {
       }
       final p = _imgPaint;
       final z = c.geo.layout.slots[i].z;
-      // Vita tarzı gerçekçi katman gölgesi: üst katmandaki taşlar alttaki
-      // beyaz taşların üzerine net ama yumuşak derinlik gölgesi düşürür.
+      // Üst katmandaki taşlar alttaki beyaz taşların üzerine 360° temas gölgesi
+      // ve aşağı-sağa güçlü 3B yükseklik gölgesi düşürür.
       final shadowAlpha = z == 0 && v.lift < 0.02
-          ? 0.30
-          : (0.62 + 0.24 * v.lift).clamp(0.0, 0.92);
-      final shadowDy = z == 0 ? 2.0 + v.lift * 5 : 4.5 + math.min(z, 4) * 1.4 + v.lift * 6;
+          ? 0.52
+          : (0.88 + 0.12 * v.lift).clamp(0.0, 1.0);
+      final shadowDx = (z > 0 ? 2.0 + math.min(z, 4) * 0.6 : 0.0) + v.lift * 2.5;
+      final shadowDy = (z == 0 ? 1.5 : 3.5 + math.min(z, 4) * 1.5) + v.lift * 6.5;
       p.color = Color.fromRGBO(255, 255, 255, alpha * shadowAlpha);
       _drawImg(
         canvas,
         a.shadow,
         Rect.fromLTWH(
-          pos.dx - 7 + (z > 0 ? 1.5 : 0) + v.lift * 1.5,
-          pos.dy - 6 + shadowDy,
-          kW + kDx + 16,
-          kH + kDy + 20,
+          pos.dx - 20 + shadowDx,
+          pos.dy - 20 + shadowDy,
+          kW + kDx + 40,
+          kH + kDy + 44,
         ),
         p,
       );
@@ -333,7 +334,8 @@ class _BoardPainter extends CustomPainter {
       final faceRect = Rect.fromLTWH(pos.dx, pos.dy, kW, kH);
       _drawImg(canvas, showBack ? a.back : a.face(c.shownFaces[i]), faceRect, p);
 
-      final top = RRect.fromRectAndRadius(faceRect, const Radius.circular(kW * 0.108));
+      final innerFace = faceRect.deflate(1.4);
+      final top = RRect.fromRectAndRadius(innerFace, const Radius.circular(kW * 0.115));
       if (mysteryBack) {
         final q = TextPainter(
           text: const TextSpan(
@@ -361,11 +363,11 @@ class _BoardPainter extends CustomPainter {
         _giftBadge(canvas, faceRect.topRight + const Offset(-14, 14));
       }
       final free = board.isFree(i);
-      if (!free && dim > 0 && !showBack) {
-        // Koyu/siyah çamurlu karartma YOK: alttaki taş porselen beyaz kalır,
-        // yalnızca çok hafif soğuk-porselen gölge tonu alır.
-        final softAlpha = (dim * 0.55).clamp(0.0, 0.20) * alpha;
-        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(182, 200, 194, softAlpha));
+      if (!free && !showBack) {
+        // Altta kalan taşlar kirli koyu gri olmaz; temiz serin-porselen gölge tonuyla
+        // üstteki parlak beyaz taşlardan doğal 3B katman farkıyla ayrılır.
+        final baseShade = (0.14 + dim * 0.45).clamp(0.10, 0.28) * alpha;
+        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(142, 168, 160, baseShade));
       }
       // Parıltı: üst yüzden çapraz geçen ışık bandı
       if (v.glint >= 0 && v.glintDelay <= 0 && !showBack) {
@@ -565,7 +567,7 @@ class _BoardPainter extends CustomPainter {
     _drawImg(
       canvas,
       a.shadow,
-      Rect.fromLTWH(top.left - 5 * sc, top.top - 2 * sc, top.width + dx + 12 * sc, top.height + dy + 14 * sc),
+      Rect.fromLTWH(top.left - 18 * sc, top.top - 16 * sc, top.width + dx + 40 * sc, top.height + dy + 44 * sc),
       p,
     );
     _drawImg(canvas, a.body, Rect.fromLTWH(top.left, top.top, top.width + dx, top.height + dy), p);
@@ -846,7 +848,7 @@ class _BoardPainter extends CustomPainter {
     canvas.translate(-ctr.dx, -ctr.dy);
     final p = _imgPaint..color = Color.fromRGBO(255, 255, 255, alpha);
     if (mul >= 1) {
-      _drawImg(canvas, a.shadow, Rect.fromLTWH(pos.dx - 2, pos.dy + 6, kW + kDx + 16, kH + kDy + 20), p);
+      _drawImg(canvas, a.shadow, Rect.fromLTWH(pos.dx - 16, pos.dy - 10, kW + kDx + 40, kH + kDy + 44), p);
     }
     _drawImg(canvas, a.body, Rect.fromLTWH(pos.dx, pos.dy, kW + kDx, kH + kDy), p);
     _drawImg(canvas, a.face(face), Rect.fromLTWH(pos.dx, pos.dy, kW, kH), p);

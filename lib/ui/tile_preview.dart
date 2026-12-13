@@ -48,7 +48,7 @@ class _P extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     c.scale(s);
-    if (shadow) _img(c, art.shadow, const Rect.fromLTWH(-6, -3, kW + kDx + 16, kH + kDy + 20));
+    if (shadow) _img(c, art.shadow, const Rect.fromLTWH(-18, -16, kW + kDx + 40, kH + kDy + 44));
     _img(c, art.body, const Rect.fromLTWH(0, 0, kW + kDx, kH + kDy));
     _img(c, face < 0 ? art.back : art.face(face), const Rect.fromLTWH(0, 0, kW, kH));
   }
