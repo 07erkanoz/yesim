@@ -114,4 +114,82 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await frames(10);
   });
+
+  testWidgets('drag-to-match, super combo scoring, undo rollback and auto-complete work', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+
+    Progress.instance
+      ..completed = 5
+      ..view3d = false
+      ..largeTiles = true
+      ..noSave = true
+      ..sound = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(fontFamily: 'Nunito'),
+        home: GameScreen(config: GameConfig.level(1)),
+      ),
+    );
+    for (var i = 0; i < 45; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    final boardFinder = find.byType(BoardView);
+    final c = tester.widget<BoardView>(boardFinder).controller;
+
+    // Katman çizim sırası z -> y -> x kuralına uymalı.
+    final slots = c.geo.layout.slots;
+    for (var k = 1; k < c.drawOrder.length; k++) {
+      final a = slots[c.drawOrder[k - 1]], b = slots[c.drawOrder[k]];
+      final ordered = a.z < b.z ||
+          (a.z == b.z && (a.y < b.y || (a.y == b.y && a.x <= b.x)));
+      expect(ordered, isTrue);
+    }
+
+    // Sürükle-eşleştir (drag-to-match) ve puanlama.
+    final before = c.board.remaining;
+    final pair = c.game.hint()!;
+    final p1 = c.toView(c.slotRect(pair.$1).center);
+    final p2 = c.toView(c.slotRect(pair.$2).center);
+    c.dragStart(p1);
+    c.dragUpdate(p2);
+    expect(c.dragSource, pair.$1);
+    expect(c.dragTarget, pair.$2);
+    c.dragEnd();
+    expect(c.board.remaining, before - 2);
+    expect(c.score, 100);
+
+    // İkinci hızlı eşleşmede kombo x2 ve puan +200 olur, geri alınca düşer.
+    final pair2 = c.game.hint()!;
+    c.dragStart(c.toView(c.slotRect(pair2.$1).center));
+    c.dragUpdate(c.toView(c.slotRect(pair2.$2).center));
+    c.dragEnd();
+    expect(c.combo, 2);
+    expect(c.score, 300);
+    expect(c.comboRemaining, greaterThan(0));
+    c.undo();
+    expect(c.score, 100);
+
+    // Kalan taşlar düzleşince Otomatik Bitir devreye girer ve oyunu kazanır.
+    while (!c.isWon && !c.canAutoComplete) {
+      final m = c.game.hint()!;
+      c.tapAt(c.toView(c.slotRect(m.$1).center));
+      c.tapAt(c.toView(c.slotRect(m.$2).center));
+    }
+    if (!c.isWon) {
+      expect(c.startAutoComplete(), isTrue);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+    expect(c.isWon, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
 }

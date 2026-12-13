@@ -13,7 +13,7 @@ import '../core/rng.dart';
 import '../core/tray.dart';
 import '../state/progress.dart';
 import '../state/quests.dart';
-import 'board_controller.dart' show kW, kH, kD;
+import 'board_controller.dart' show kW, kH, kDx, kDy;
 import 'mode_widgets.dart';
 import 'tile_art.dart';
 import 'widgets.dart';
@@ -142,26 +142,30 @@ class _TrayScreenState extends State<TrayScreen> with SingleTickerProviderStateM
   void _fit() {
     var minX = double.infinity, minY = double.infinity, maxX = -double.infinity, maxY = -double.infinity;
     for (final s in g.layout.slots) {
-      final x = s.x * kW / 2 - s.z * kD, y = s.y * kH / 2 - s.z * kD;
+      final x = s.x * kW / 2 - s.z * kDx, y = s.y * kH / 2 - s.z * kDy;
       minX = math.min(minX, x);
       minY = math.min(minY, y);
-      maxX = math.max(maxX, x + kW + kD);
-      maxY = math.max(maxY, y + kH + kD);
+      maxX = math.max(maxX, x + kW + kDx);
+      maxY = math.max(maxY, y + kH + kDy);
     }
-    final a = _boardArea.deflate(16);
-    _sc = math.min(a.width / (maxX - minX), a.height / (maxY - minY)).clamp(0.0, math.min(1.1, _size.shortestSide / 4.5 / kW));
+    final a = _boardArea.deflate(12);
+    _sc = math.min(a.width / (maxX - minX), a.height / (maxY - minY)).clamp(0.0, math.min(1.25, _size.shortestSide / 3.8 / kW));
     _org = Offset(a.center.dx - (minX + maxX) / 2 * _sc, a.center.dy - (minY + maxY) / 2 * _sc);
   }
 
   Rect _tileRect(int i) {
     final s = g.layout.slots[i];
-    return Rect.fromLTWH(_org.dx + (s.x * kW / 2 - s.z * kD) * _sc, _org.dy + (s.y * kH / 2 - s.z * kD) * _sc, kW * _sc, kH * _sc);
+    return Rect.fromLTWH(_org.dx + (s.x * kW / 2 - s.z * kDx) * _sc, _org.dy + (s.y * kH / 2 - s.z * kDy) * _sc, kW * _sc, kH * _sc);
   }
 
   List<int> get _drawOrder {
     final o = List.generate(g.faces.length, (i) => i);
     final sl = g.layout.slots;
-    o.sort((a, b) => sl[a].z != sl[b].z ? sl[a].z.compareTo(sl[b].z) : (sl[a].x + sl[a].y).compareTo(sl[b].x + sl[b].y));
+    o.sort((a, b) {
+      if (sl[a].z != sl[b].z) return sl[a].z.compareTo(sl[b].z);
+      if (sl[a].y != sl[b].y) return sl[a].y.compareTo(sl[b].y);
+      return sl[a].x.compareTo(sl[b].x);
+    });
     return o;
   }
 

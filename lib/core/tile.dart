@@ -42,15 +42,33 @@ abstract final class TileFace {
     }
   }
 
-  /// Her taş yalnızca kendisinin aynısıyla eşleşir (klasik "her çiçek her
-  /// çiçekle" kuralı oyuncuyu şaşırttığı için kullanılmıyor).
-  static int matchGroup(int f) => f;
+  /// Klasik Mahjong kuralı açıkken 4 çiçek (34..37) kendi arasında,
+  /// 4 mevsim (38..41) kendi arasında eşleşir.
+  static bool groupFlowersAndSeasons = false;
+
+  static int matchGroup(int f) {
+    if (groupFlowersAndSeasons) {
+      if (f >= 34 && f < 38) return 34;
+      if (f >= 38 && f < 42) return 38;
+    }
+    return f;
+  }
 
   static bool matches(int a, int b) => matchGroup(a) == matchGroup(b);
 
-  /// Tüm yüzler için dörtlü gruplar (her yüzden 2 çift). Üretici tahtanın
-  /// boyuna göre bunlardan seçer; 144 taşlık tahta 42 yüzden 36'sını kullanır.
-  static List<List<(int, int)>> fullSetQuads() => [
-        for (var f = 0; f < count; f++) [(f, f), (f, f)],
+  /// Tüm yüzler için dörtlü gruplar (her gruptan 2 çift). Klasik kural
+  /// açıkken 34 standart yüzden dörder taş + 4 farklı çiçek + 4 farklı mevsim
+  /// (toplam 36 dörtlü = 144 taş) üretilir.
+  static List<List<(int, int)>> fullSetQuads() {
+    if (groupFlowersAndSeasons) {
+      return [
+        for (var f = 0; f < 34; f++) [(f, f), (f, f)],
+        [(34, 35), (36, 37)],
+        [(38, 39), (40, 41)],
       ];
+    }
+    return [
+      for (var f = 0; f < count; f++) [(f, f), (f, f)],
+    ];
+  }
 }

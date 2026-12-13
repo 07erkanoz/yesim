@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'board_controller.dart' show kW, kD;
+import 'board_controller.dart' show kW, kDx, kDy;
 import 'tile_art.dart';
 import 'tile_preview.dart';
 
@@ -11,17 +11,24 @@ import 'tile_preview.dart';
 void drawTileAt(Canvas c, TileArt a, int face, Rect top,
     {double alpha = 1, double dim = 0, Color? glow, double glowK = 1, bool back = false}) {
   final s = top.width / kW;
-  final d = kD * s;
+  final dx = kDx * s;
+  final dy = kDy * s;
   final p = Paint()
     ..filterQuality = FilterQuality.medium
     ..color = Color.fromRGBO(255, 255, 255, alpha);
   void img(ui.Image i, Rect r) =>
       c.drawImageRect(i, Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble()), r, p);
-  img(a.shadow, Rect.fromLTWH(top.left - d * 0.5, top.top - d * 0.5, top.width + d * 4, top.height + d * 4));
-  img(a.body, Rect.fromLTWH(top.left, top.top, top.width + d, top.height + d));
+  img(a.shadow, Rect.fromLTWH(top.left - 7 * s, top.top - 4 * s, top.width + dx + 16 * s, top.height + dy + 20 * s));
+  img(a.body, Rect.fromLTWH(top.left, top.top, top.width + dx, top.height + dy));
   img(back ? a.back : a.face(face), top);
   final rr = RRect.fromRectAndRadius(top, Radius.circular(top.width * 0.13));
-  if (dim > 0) c.drawRRect(rr, Paint()..color = Color.fromRGBO(20, 30, 40, dim * alpha));
+  if (dim > 0) {
+    final full = RRect.fromRectAndRadius(
+      Rect.fromLTWH(top.left, top.top, top.width + dx, top.height + dy),
+      Radius.circular(top.width * 0.13),
+    );
+    c.drawRRect(full, Paint()..color = Color.fromRGBO(18, 28, 36, dim * alpha));
+  }
   if (glow != null) {
     c.drawRRect(rr.inflate(2), Paint()
       ..style = PaintingStyle.stroke

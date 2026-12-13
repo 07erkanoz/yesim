@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../audio/sfx.dart';
+import '../core/tile.dart';
 import '../state/progress.dart';
 import '../update/update_sheet.dart';
 import '../update/updater.dart';
@@ -72,17 +73,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onChanged: (v) => _set((p) => p.powerSave = v),
                 ),
                 SwitchListTile(
+                  title: const Text('Büyük taşlar', style: style),
+                  subtitle: const Text('Taşları ekrana daha iri ve okunaklı sığdırır (Vita tarzı)', style: sub),
+                  value: p.largeTiles,
+                  onChanged: (v) => _set((p) => p.largeTiles = v),
+                ),
+                SwitchListTile(
                   title: const Text('Köşe işaretleri', style: style),
-                  subtitle: const Text('Taşların köşesine sayı ve takım işareti ekler (renk körlüğü için)', style: sub),
+                  subtitle: const Text('Taşların sol üst köşesine okunaklı sayı ve takım işareti ekler', style: sub),
                   value: p.cornerIndex,
                   onChanged: (v) => _set((p) => p.cornerIndex = v),
                 ),
+                SwitchListTile(
+                  title: const Text('Eşleri vurgula', style: style),
+                  subtitle: const Text('Seçili taşla eşleşebilen diğer açık taşları hafifçe parlatır', style: sub),
+                  value: p.highlightMatches,
+                  onChanged: (v) => _set((p) => p.highlightMatches = v),
+                ),
+                SwitchListTile(
+                  title: const Text('Otomatik tamamla', style: style),
+                  subtitle: const Text('Son taşlar tamamen açıldığında düğmeye basmadan otomatik toplar', style: sub),
+                  value: p.autoCompleteAuto,
+                  onChanged: (v) => _set((p) => p.autoCompleteAuto = v),
+                ),
+                SwitchListTile(
+                  title: const Text('Klasik çiçek ve mevsim kuralı', style: style),
+                  subtitle: const Text('4 çiçek kendi arasında, 4 mevsim kendi arasında eşleşir', style: sub),
+                  value: p.classicFlowerSeason,
+                  onChanged: (v) {
+                    _set((p) {
+                      p.classicFlowerSeason = v;
+                      TileFace.groupFlowersAndSeasons = v;
+                    });
+                    for (final slot in ['adventure', 'free', 'daily']) {
+                      p.clearGame(slot);
+                    }
+                  },
+                ),
                 ListTile(
-                  title: const Text('Kilitli taşları karart', style: style),
+                  title: Text('Kilitli taşları karart (%${(p.dim * 100).round()})', style: style),
                   subtitle: Slider(
-                    value: p.dim,
-                    max: 0.5,
-                    divisions: 10,
+                    value: p.dim.clamp(0.0, 0.55),
+                    max: 0.55,
+                    divisions: 11,
                     onChanged: (v) => _set((p) => p.dim = v),
                   ),
                 ),
@@ -130,6 +163,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           p.shuffles = 2;
                           p.tileSet = 'klasik';
                           p.theme = 'yesim';
+                          p.dim = 0.32;
+                          p.largeTiles = true;
                         });
                       }
                     },

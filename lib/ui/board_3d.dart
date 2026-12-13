@@ -104,12 +104,12 @@ Cam3D buildCam(BoardController c, Size size) {
       }
     }
   }
-  final pad = boardFitPadding(size);
+  final pad = boardFitPadding(size, large: c.largeTiles);
   final fit = math.min(
     (size.width - 2 * pad) / (bx1 - bx0),
     (size.height - 2 * pad) / (by1 - by0),
   );
-  cam.k = math.min(fit, maxAutoFitScale(size)) * c.userZoom;
+  cam.k = math.min(fit, maxAutoFitScale(size, large: c.largeTiles)) * c.userZoom;
   cam.sx0 = size.width / 2 - cam.k * (bx0 + bx1) / 2 - c.userPan.dx * cam.k;
   cam.sy0 = size.height / 2 - cam.k * (by0 + by1) / 2 - c.userPan.dy * cam.k;
   return cam;
@@ -277,7 +277,13 @@ void paint3d(Canvas canvas, Size size, BoardController c, TileArt a, double dim,
     final v = c.vis[i];
     final free = board.isFree(i);
     if (!free && dim > 0 && !b.back) {
-      canvas.drawPath(topPath, Paint()..color = Color.fromRGBO(20, 30, 40, dim * b.alpha));
+      canvas.drawPath(topPath, Paint()..color = Color.fromRGBO(18, 28, 38, dim * b.alpha));
+      canvas.drawPath(topPath, Paint()..color = Color.fromRGBO(125, 134, 142, dim * 0.28 * b.alpha));
+    } else if (free && !b.back) {
+      canvas.drawPath(topPath, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.0, cam.k * 1.8)
+        ..color = Color.fromRGBO(255, 255, 248, 0.75 * b.alpha));
     }
     final sp = c.game.specialOf(i);
     if (!b.back && board.ice.contains(i) && board.isFrozen(i)) {
@@ -303,6 +309,8 @@ void paint3d(Canvas canvas, Size size, BoardController c, TileArt a, double dim,
       canvas.drawCircle(p, _edge(top) * 0.04, Paint()..color = const Color(0xFFFFD54F));
     }
     if (c.game.selected == i) {
+      canvas.drawPath(topPath, Paint()..color = Color.fromRGBO(255, 213, 79, (0.18 + 0.08 * pulse) * b.alpha));
+      _glowPath(canvas, topPath, const Color(0xFFFFD54F), 0.75 + 0.25 * pulse);
       final center = _centroid(top);
       paintSelectionCorners(
         canvas,

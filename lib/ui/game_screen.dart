@@ -24,7 +24,7 @@ import 'widgets.dart';
 
 enum GameMode { adventure, free, daily, zen }
 
-enum _ViewAction { toggle3d, zoomIn, zoomOut, fit }
+enum _ViewAction { toggle3d, toggleLargeTiles, zoomIn, zoomOut, fit }
 
 /// Bir oyunun başlatılma ayarları.
 class GameConfig {
@@ -32,6 +32,7 @@ class GameConfig {
   final Layout layout;
   final int seed;
   final int? distinctGroups;
+  final double? difficulty;
   final String title, subtitle;
   final int? level;
   final int tableTop, tableBottom, accent;
@@ -63,6 +64,7 @@ class GameConfig {
     required this.layout,
     required this.seed,
     this.distinctGroups,
+    this.difficulty,
     required this.title,
     this.subtitle = '',
     this.level,
@@ -96,6 +98,7 @@ class GameConfig {
     'board': boardName,
     'palette': palette.id,
     'groups': distinctGroups,
+    if (difficulty != null) 'diff': difficulty,
     'par': parSeconds,
     'daily': dailyKey,
     'seed': seed,
@@ -150,6 +153,7 @@ class GameConfig {
       layout: Layout(id: 'kayit', name: c['title'] as String, slots: const []),
       seed: c['seed'] as int? ?? 0,
       distinctGroups: c['groups'] as int?,
+      difficulty: (c['diff'] as num?)?.toDouble(),
       title: c['title'] as String,
       subtitle: c['subtitle'] as String? ?? '',
       level: c['level'] as int?,
@@ -221,6 +225,7 @@ class GameConfig {
             ),
       seed: DateTime.now().microsecondsSinceEpoch & 0x7FFFFFFF,
       distinctGroups: 16,
+      difficulty: 0.28,
       title: 'Zen',
       subtitle: 'Tahta ${round + 1} · süre yok, acele yok',
       level: round,
@@ -239,6 +244,7 @@ class GameConfig {
       layout: spec.layout,
       seed: spec.seed,
       distinctGroups: spec.distinctGroups,
+      difficulty: 0.48,
       title: 'Günlük Bulmaca',
       subtitle: spec.layout.name,
       tableTop: 0xFF3A1F4A,
@@ -264,6 +270,7 @@ class GameConfig {
       layout: spec.layout,
       seed: spec.seed,
       distinctGroups: spec.distinctGroups,
+      difficulty: spec.difficulty,
       title: 'Bölüm $n',
       subtitle: spec.type == LevelType.normal
           ? chapterTitle(n)
@@ -298,6 +305,8 @@ class _GameScreenState extends State<GameScreen> {
   Timer? _clock;
   bool _showWin = false;
   bool _showStuck = false;
+  bool _newBestScore = false;
+  bool _autoCompleteScheduled = false;
   LevelReward? _reward;
   int _stars = 0;
 
@@ -350,10 +359,15 @@ class _GameScreenState extends State<GameScreen> {
       game = Game.fromJson(resume['game'] as Map<String, dynamic>);
     } else {
       final layout = cfg.layout.orientedFor(area.width / area.height);
-      game = Game.newGame(layout, cfg.seed, distinctGroups: cfg.distinctGroups)
-        ..assignSpecials(cfg.rates);
+      game = Game.newGame(
+        layout,
+        cfg.seed,
+        distinctGroups: cfg.distinctGroups,
+        difficulty: cfg.difficulty,
+      )..assignSpecials(cfg.rates);
     }
     _c = BoardController(game, onEvent: _onEvent);
+    _c!.largeTiles = prog.largeTiles;
     _c!.onSpecial = _onSpecial;
     _c!.onThaw = () => questBump('ice');
     _c!.setMode3d(prog.view3d);
@@ -370,6 +384,7 @@ class _GameScreenState extends State<GameScreen> {
       c.elapsed = (resume['elapsed'] as num?)?.toDouble() ?? 0;
       c.hintsUsed = resume['hints'] as int? ?? 0;
       c.shufflesUsed = resume['shuffles'] as int? ?? 0;
+      c.score = resume['score'] as int? ?? 0;
       _freeHints = resume['freeHints'] as int? ?? _freeHints;
     } else {
       if (adventure && cfg.level == 1 && prog.completed == 0) {
@@ -492,6 +507,7 @@ class _GameScreenState extends State<GameScreen> {
       'elapsed': c.elapsed,
       'hints': c.hintsUsed,
       'shuffles': c.shufflesUsed,
+      'score': c.score,
       'freeHints': _freeHints,
     });
   }
@@ -655,6 +671,12 @@ class _GameScreenState extends State<GameScreen> {
         ),
       );
       final c = _c!;
+      if (!zen && c.score > prog.bestScore) {
+        _newBestScore = prog.bestScore > 0;
+        prog.update((p) => p.bestScore = c.score);
+      } else {
+        _newBestScore = false;
+      }
       final secs = c.elapsed;
       final helps = c.hintsUsed + c.shufflesUsed;
       _stars = (helps == 0 && secs <= _par)
@@ -827,6 +849,8 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _showWin = false;
       _showStuck = false;
+      _newBestScore = false;
+      _autoCompleteScheduled = false;
       _reward = null;
       _timeUp = false;
       _extraTime = 0;
@@ -841,6 +865,7 @@ class _GameScreenState extends State<GameScreen> {
           seed,
           geometry: old.game.geo,
           distinctGroups: cfg.distinctGroups,
+          difficulty: cfg.difficulty,
         )..assignSpecials(cfg.rates),
       );
       _applyTalents();
@@ -891,6 +916,19 @@ class _GameScreenState extends State<GameScreen> {
                           pattern: cfg.pattern,
                           animate: !prog.powerSave,
                         ),
+                ),
+                // Oyun sırasında taşlarla zemin kontrastını yükselten mat keçe katmanı
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          radius: 0.95,
+                          colors: [Color(0x2E041410), Color(0x5A020A08)],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
                 SafeArea(
                   child: LayoutBuilder(
@@ -943,6 +981,10 @@ class _GameScreenState extends State<GameScreen> {
                           ? '${cfg.title} tamam!'
                           : 'Tahta temizlendi!',
                       extras: [
+                        if (!zen && _c!.score > 0)
+                          _newBestScore
+                              ? 'Skor: ${_c!.score} · Yeni Rekor!'
+                              : 'Skor: ${_c!.score}',
                         if (_goldEarned > 0)
                           'Altın taşlar: +$_goldEarned yeşim',
                         for (final g in _gifts) 'Hediye: $g',
@@ -977,11 +1019,200 @@ class _GameScreenState extends State<GameScreen> {
         final c = _c;
         if (c == null) return const SizedBox.shrink();
         return ClipRect(
-          child: BoardView(
-            controller: c,
-            palette: cfg.palette,
-            dimBlocked: prog.dim,
-            cornerIndex: prog.cornerIndex,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              BoardView(
+                controller: c,
+                palette: cfg.palette,
+                dimBlocked: prog.dim,
+                cornerIndex: prog.cornerIndex,
+                highlightMatches: prog.highlightMatches,
+              ),
+              ListenableBuilder(
+                listenable: c,
+                builder: (context, _) {
+                  final canAuto = c.canAutoComplete &&
+                      !_showWin &&
+                      !_showStuck &&
+                      !_timeUp &&
+                      !_showIntro;
+                  if (canAuto && prog.autoCompleteAuto && !_autoCompleteScheduled) {
+                    _autoCompleteScheduled = true;
+                    Future<void>.delayed(const Duration(milliseconds: 320), () {
+                      _autoCompleteScheduled = false;
+                      if (mounted && c.canAutoComplete) {
+                        c.startAutoComplete();
+                      }
+                    });
+                  }
+                  final comboRatio = (!zen && !prog.simpleMode) ? c.comboRemaining : 0.0;
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (comboRatio > 0 && c.combo >= 2)
+                        Align(
+                          alignment: Alignment.topCenter,
+                          child: IgnorePointer(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Container(
+                                width: 210,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xD90B241C),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: c.combo >= 5
+                                        ? const Color(0xFFFFD54F)
+                                        : const Color(0x8866DDB1),
+                                    width: 1.4,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Colors.black38,
+                                      blurRadius: 10,
+                                      offset: Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.auto_awesome_rounded,
+                                              size: 14,
+                                              color: c.combo >= 5
+                                                  ? const Color(0xFFFFD54F)
+                                                  : const Color(0xFF9BF0D4),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              c.combo >= 5
+                                                  ? 'SÜPER KOMBO x${c.combo}'
+                                                  : 'KOMBO x${c.combo}',
+                                              style: TextStyle(
+                                                color: c.combo >= 5
+                                                    ? const Color(0xFFFFD54F)
+                                                    : jadeIvory,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Text(
+                                          '${c.score}',
+                                          style: const TextStyle(
+                                            color: jadeGold,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(3),
+                                      child: LinearProgressIndicator(
+                                        value: comboRatio,
+                                        minHeight: 3.5,
+                                        backgroundColor: Colors.white12,
+                                        color: c.combo >= 5
+                                            ? const Color(0xFFFFD54F)
+                                            : const Color(0xFF66DDB1),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (canAuto && !prog.autoCompleteAuto)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: PopIn(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(28),
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFF7DFA4),
+                                      Color(0xFFD8A64F),
+                                    ],
+                                  ),
+                                  border: Border.all(
+                                    color: jadeIvory,
+                                    width: 1.5,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0xAA000D08),
+                                      blurRadius: 16,
+                                      offset: Offset(0, 6),
+                                    ),
+                                  ],
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(28),
+                                    onTap: () {
+                                      c.startAutoComplete();
+                                      setState(() {});
+                                    },
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 18,
+                                        vertical: 10,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.auto_awesome_rounded,
+                                            color: jadeNight,
+                                            size: 20,
+                                          ),
+                                          SizedBox(width: 7),
+                                          Text(
+                                            'Otomatik Bitir',
+                                            style: TextStyle(
+                                              color: jadeNight,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
           ),
         );
       },
@@ -1061,13 +1292,29 @@ class _GameScreenState extends State<GameScreen> {
                             children: [title, if (showSubtitle) subtitle],
                           ),
                   ),
-                  if (!prog.simpleMode)
+                  _chip(
+                    Icons.apps_rounded,
+                    '$remaining',
+                    label: 'Kalan taş',
+                  ),
+                  const SizedBox(width: 5),
+                  if (!prog.simpleMode) ...[
                     _chip(
                       Icons.link_rounded,
                       '$pairs',
                       label: 'Eşleşebilen çift',
                     ),
-                  const SizedBox(width: 6),
+                    const SizedBox(width: 5),
+                  ],
+                  if (!zen && !prog.simpleMode && width >= 430) ...[
+                    _chip(
+                      Icons.workspace_premium_rounded,
+                      '${c?.score ?? 0}',
+                      label: 'Puan',
+                      color: jadeGold,
+                    ),
+                    const SizedBox(width: 5),
+                  ],
                   if (zen)
                     _chip(
                       Icons.spa_rounded,
@@ -1161,6 +1408,9 @@ class _GameScreenState extends State<GameScreen> {
           case _ViewAction.toggle3d:
             prog.update((p) => p.view3d = !c.mode3d);
             c.setMode3d(prog.view3d);
+          case _ViewAction.toggleLargeTiles:
+            prog.update((p) => p.largeTiles = !p.largeTiles);
+            c.setLargeTiles(prog.largeTiles);
           case _ViewAction.zoomIn:
             c.zoomStep(1.35);
           case _ViewAction.zoomOut:
@@ -1175,6 +1425,12 @@ class _GameScreenState extends State<GameScreen> {
         PopupMenuItem(
           value: _ViewAction.toggle3d,
           child: Text(c?.mode3d ?? false ? '2B görünüm' : '3B görünüm'),
+        ),
+        PopupMenuItem(
+          value: _ViewAction.toggleLargeTiles,
+          child: Text(
+            prog.largeTiles ? 'Standart taş boyutu' : 'Büyük taş boyutu',
+          ),
         ),
         const PopupMenuItem(value: _ViewAction.zoomIn, child: Text('Yakınlaş')),
         const PopupMenuItem(value: _ViewAction.zoomOut, child: Text('Uzaklaş')),
@@ -1248,6 +1504,15 @@ class _GameScreenState extends State<GameScreen> {
                   c == null ? null : _useHint,
                   locked: _hintLocked,
                   count: adventure && !_hintLocked ? prog.hints : null,
+                  tone: c != null &&
+                          !c.isWon &&
+                          !_hintLocked &&
+                          c.hintPair == null &&
+                          ((c.time - c.lastActionTime > 14) ||
+                              (c.board.availableMoves().length <= 1 &&
+                                  c.board.remaining > 2))
+                      ? jadeGold
+                      : jadeIvory,
                 ),
                 tool(
                   'Karıştır',

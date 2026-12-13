@@ -192,8 +192,11 @@ class LevelSpec {
 
   /// Zamana Karşı bölümlerde süre sınırı (saniye).
   final int? timeLimit;
+
+  /// Zorluk katsayısı (0.0 kolay .. 1.0 zor).
+  final double difficulty;
   const LevelSpec(this.number, this.layout, this.distinctGroups, this.seed, this.parSeconds, this.rates,
-      {this.type = LevelType.normal, this.timeLimit});
+      {this.type = LevelType.normal, this.timeLimit, this.difficulty = 0.35});
 
   Chapter get chapter => chapterOf(number);
   bool get isChestLevel => number % 5 == 0;
@@ -310,7 +313,7 @@ LevelSpec _build(int n) {
         : (n >= 41 && !treasure ? math.min(0.14, 0.05 + (n - 41) * 0.0006) : 0),
   );
   return LevelSpec(n, lay, math.min(groups, lay.size ~/ 2), n * 104729 + 3, par, rates,
-      type: type, timeLimit: type == LevelType.timed ? (par * 1.3).round() : null);
+      type: type, timeLimit: type == LevelType.timed ? (par * 1.3).round() : null, difficulty: d);
 }
 
 /// Seviye ilerledikçe açılan özellikler ve ödüller.

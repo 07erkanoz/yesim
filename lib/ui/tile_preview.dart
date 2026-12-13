@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'board_controller.dart' show kW, kH, kD;
+import 'board_controller.dart' show kW, kH, kDx, kDy;
 import 'tile_art.dart';
 
 /// Menülerde tek bir gerçek taş çizer (oyundakiyle aynı görseller).
@@ -18,7 +18,7 @@ class TilePreview extends StatelessWidget {
   static TileArt artFor(TilePalette p, double res) {
     final q = (res * 2).ceilToDouble() / 2;
     final key = '${p.id}@$q';
-    return _cache[key] ??= TileArt(const TileMetrics(kW, kH, kD), q, palette: p);
+    return _cache[key] ??= TileArt(const TileMetrics(kW, kH, kDy, kDx), q, palette: p);
   }
 
   @override
@@ -27,7 +27,7 @@ class TilePreview extends StatelessWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final art = artFor(palette, dpr * s);
     return CustomPaint(
-      size: Size((kW + kD) * s, (kH + kD) * s),
+      size: Size((kW + kDx) * s, (kH + kDy) * s),
       painter: _P(art, face, s, shadow),
     );
   }
@@ -48,8 +48,8 @@ class _P extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     c.scale(s);
-    if (shadow) _img(c, art.shadow, const Rect.fromLTWH(-kD * 0.5, -kD * 0.5, kW + kD * 4, kH + kD * 4));
-    _img(c, art.body, const Rect.fromLTWH(0, 0, kW + kD, kH + kD));
+    if (shadow) _img(c, art.shadow, const Rect.fromLTWH(-6, -3, kW + kDx + 16, kH + kDy + 20));
+    _img(c, art.body, const Rect.fromLTWH(0, 0, kW + kDx, kH + kDy));
     _img(c, face < 0 ? art.back : art.face(face), const Rect.fromLTWH(0, 0, kW, kH));
   }
 

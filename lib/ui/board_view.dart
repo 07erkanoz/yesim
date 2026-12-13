@@ -16,13 +16,15 @@ class BoardView extends StatefulWidget {
   final BoardController controller;
   final double dimBlocked;
   final bool cornerIndex;
+  final bool highlightMatches;
   final TilePalette palette;
 
   const BoardView({
     super.key,
     required this.controller,
-    this.dimBlocked = 0.13,
+    this.dimBlocked = 0.32,
     this.cornerIndex = false,
+    this.highlightMatches = false,
     this.palette = TilePalette.klasik,
   });
 
@@ -95,7 +97,7 @@ class _BoardViewState extends State<BoardView>
     _artRes = q;
     _artCorner = widget.cornerIndex;
     _artPalette = widget.palette;
-    return _art = TileArt(TileMetrics(kW, kH, kD), q,
+    return _art = TileArt(const TileMetrics(kW, kH, kDy, kDx), q,
         cornerIndex: widget.cornerIndex, palette: widget.palette);
   }
 
@@ -110,10 +112,12 @@ class _BoardViewState extends State<BoardView>
         onExit: (_) => c.hover(null),
         child: Listener(
           onPointerDown: (e) {
+            _downPos = e.localPosition;
             if (e.kind == PointerDeviceKind.mouse && e.buttons == kSecondaryMouseButton) {
               c.undo();
             }
           },
+          onPointerCancel: (_) => c.dragCancel(),
           // Fare tekerleği: imlecin altındaki noktaya yakınlaş/uzaklaş
           onPointerSignal: (e) {
             if (e is PointerScrollEvent) {
@@ -126,27 +130,44 @@ class _BoardViewState extends State<BoardView>
             onScaleStart: (d) {
               _startZoom = c.userZoom;
               _lastFocal = d.localFocalPoint;
+              if (d.pointerCount == 1 && !c.active3d && !c.zoomed) {
+                c.dragStart(_downPos ?? d.localFocalPoint);
+              }
             },
             onScaleEnd: (d) {
-              if (c.mode3d && d.pointerCount <= 1) c.orbitFling(d.velocity.pixelsPerSecond);
+              if (c.dragSource != null) {
+                c.dragEnd();
+              } else if (c.mode3d && d.pointerCount <= 1) {
+                c.orbitFling(d.velocity.pixelsPerSecond);
+              }
             },
             onScaleUpdate: (d) {
               final delta = d.localFocalPoint - _lastFocal;
               _lastFocal = d.localFocalPoint;
               if (d.pointerCount >= 2) {
                 // İki parmak: sıkıştırarak yakınlaş, birlikte kaydırarak gez
+                c.dragCancel();
                 c.zoomAt(d.localFocalPoint, _startZoom * d.scale);
                 c.panBy(delta);
               } else if (c.mode3d) {
+                c.dragCancel();
                 c.orbit(delta);
-              } else {
+              } else if (c.zoomed) {
+                c.dragCancel();
                 c.panBy(delta);
+              } else {
+                c.dragUpdate(d.localFocalPoint);
               }
             },
             child: RepaintBoundary(
               child: CustomPaint(
                 size: cons.biggest,
-                painter: _BoardPainter(c, (sc) => _artFor(dpr * sc), widget.dimBlocked),
+                painter: _BoardPainter(
+                  c,
+                  (sc) => _artFor(dpr * sc),
+                  widget.dimBlocked,
+                  widget.highlightMatches,
+                ),
               ),
             ),
           ),
@@ -158,14 +179,16 @@ class _BoardViewState extends State<BoardView>
 
   double _startZoom = 1;
   Offset _lastFocal = Offset.zero;
+  Offset? _downPos;
 }
 
 class _BoardPainter extends CustomPainter {
   final BoardController c;
   final TileArt Function(double scale) art;
   final double dim;
+  final bool highlightMatches;
 
-  _BoardPainter(this.c, this.art, this.dim) : super(repaint: c);
+  _BoardPainter(this.c, this.art, this.dim, this.highlightMatches) : super(repaint: c);
 
   static final _imgPaint = Paint()..filterQuality = FilterQuality.medium;
 
@@ -271,7 +294,7 @@ class _BoardPainter extends CustomPainter {
         sc *= 1 + 0.04 * b;
       }
       // Kaldırma ve titreme
-      pos = pos + Offset(-3, -6) * v.lift;
+      pos = pos + Offset(-1.5, -7) * v.lift;
       if (v.shake > 0) {
         pos = pos + Offset(math.sin(v.shake * 70) * 5 * (v.shake / 0.26), 0);
       }
@@ -284,15 +307,33 @@ class _BoardPainter extends CustomPainter {
         canvas.translate(-ctr.dx, -ctr.dy);
       }
       final p = _imgPaint;
-      p.color = Color.fromRGBO(255, 255, 255, alpha * (0.75 + 0.25 * v.lift));
-      _drawImg(canvas, a.shadow,
-          Rect.fromLTWH(pos.dx - kD * 0.5 + v.lift * 4, pos.dy - kD * 0.5 + v.lift * 6, kW + kD * 4, kH + kD * 4), p);
+      final z = c.geo.layout.slots[i].z;
+      // Zemin katmanında komşuların yüzüne taşmayan hafif temas gölgesi;
+      // üst katmanlarda ve kalkan taşta aşağı doğru net derinlik gölgesi.
+      final shadowAlpha = z == 0 && v.lift < 0.02
+          ? 0.26
+          : (0.48 + 0.26 * v.lift).clamp(0.0, 0.9);
+      final shadowDy = z == 0 ? 1.5 + v.lift * 5 : 3.0 + math.min(z, 3) * 1.2 + v.lift * 6;
+      p.color = Color.fromRGBO(255, 255, 255, alpha * shadowAlpha);
+      _drawImg(
+        canvas,
+        a.shadow,
+        Rect.fromLTWH(
+          pos.dx - 8 + v.lift * 1.5,
+          pos.dy - 7 + shadowDy,
+          kW + kDx + 16,
+          kH + kDy + 20,
+        ),
+        p,
+      );
       p.color = Color.fromRGBO(255, 255, 255, alpha);
-      _drawImg(canvas, a.body, Rect.fromLTWH(pos.dx, pos.dy, kW + kD, kH + kD), p);
+      final bodyRect = Rect.fromLTWH(pos.dx, pos.dy, kW + kDx, kH + kDy);
+      _drawImg(canvas, a.body, bodyRect, p);
       final faceRect = Rect.fromLTWH(pos.dx, pos.dy, kW, kH);
       _drawImg(canvas, showBack ? a.back : a.face(c.shownFaces[i]), faceRect, p);
 
       final top = RRect.fromRectAndRadius(faceRect, const Radius.circular(kW * 0.13));
+      final fullTile = RRect.fromRectAndRadius(bodyRect, const Radius.circular(kW * 0.13));
       if (mysteryBack) {
         final q = TextPainter(
           text: const TextSpan(
@@ -321,7 +362,19 @@ class _BoardPainter extends CustomPainter {
       }
       final free = board.isFree(i);
       if (!free && dim > 0 && !showBack) {
-        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(20, 30, 40, dim * alpha));
+        // Pasif taşlar: gövde + yüz üzerinde doygunluğu azaltan soğuk gölge perdesi
+        canvas.drawRRect(fullTile, Paint()..color = Color.fromRGBO(16, 26, 36, dim * 0.72 * alpha));
+        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(18, 28, 38, dim * 0.55 * alpha));
+        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(132, 140, 148, dim * 0.28 * alpha));
+      } else if (free && !showBack) {
+        // Aktif (oynanabilir) taşlar: net, parlak fildişi ön plan kenarlığı
+        canvas.drawRRect(
+          top.deflate(0.75),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..color = Color.fromRGBO(255, 255, 248, 0.82 * alpha),
+        );
       }
       // Parıltı: üst yüzden çapraz geçen ışık bandı
       if (v.glint >= 0 && v.glintDelay <= 0 && !showBack) {
@@ -337,14 +390,48 @@ class _BoardPainter extends CustomPainter {
         _drawImg(canvas, a.shine, Rect.fromCenter(center: Offset.zero, width: kW * 0.6, height: kH * 1.8), pg);
         canvas.restore();
       }
-      if (c.game.selected == i) {
-        final edge = faceRect.deflate(5);
-        paintSelectionCorners(canvas, [edge.topLeft, edge.topRight, edge.bottomRight, edge.bottomLeft], 4);
+      final activeSel = c.dragSource ?? c.game.selected;
+      final isSelected = c.game.selected == i || c.dragSource == i;
+      final isDragTarget = c.dragSource != null && c.dragTarget == i;
+      if (isSelected) {
+        canvas.drawRRect(
+          top,
+          Paint()..color = Color.fromRGBO(255, 213, 79, (0.20 + 0.08 * pulse) * alpha),
+        );
+        _glow(canvas, top, const Color(0xFFFFD54F), 0.72 + 0.25 * pulse);
+        final edge = faceRect.deflate(4.5);
+        paintSelectionCorners(canvas, [edge.topLeft, edge.topRight, edge.bottomRight, edge.bottomLeft], 4.2);
+      } else if (isDragTarget) {
+        final ok = board.canMatch(c.dragSource!, i);
+        canvas.drawRRect(
+          top,
+          Paint()..color = (ok ? const Color(0x3666DDB1) : const Color(0x28FF7043)),
+        );
+        _glow(canvas, top, ok ? const Color(0xFF66DDB1) : const Color(0xFFFF7043), 0.85);
       } else if (v.hint) {
+        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(102, 221, 177, (0.14 + 0.08 * pulse) * alpha));
         canvas.drawRRect(top.deflate(2), Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 4
+          ..strokeWidth = 4.5
           ..color = const Color(0xFF66DDB1));
+      } else if (highlightMatches &&
+          !showBack &&
+          free &&
+          activeSel != null &&
+          activeSel != i &&
+          !c.isHiddenMystery(activeSel) &&
+          board.canMatch(activeSel, i)) {
+        canvas.drawRRect(
+          top,
+          Paint()..color = Color.fromRGBO(102, 221, 177, (0.12 + 0.06 * pulse) * alpha),
+        );
+        canvas.drawRRect(
+          top.deflate(1.5),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.2
+            ..color = Color.fromRGBO(102, 221, 177, (0.7 + 0.25 * pulse) * alpha),
+        );
       } else if (c.hovered == i) {
         canvas.drawRRect(top, Paint()..color = const Color(0x18FFFFFF));
       }
@@ -462,6 +549,40 @@ class _BoardPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       hand.paint(canvas, at + Offset(-hand.width * 0.38, -hand.height * 0.12 + press * 6));
+    }
+
+    // Sürükleyerek eşleştirme: başlangıç taşından parmağa / hedef taşa ışık bağı
+    final dSrc = c.dragSource;
+    final dPos = c.dragPos;
+    if (dSrc != null && dPos != null && board.present[dSrc]) {
+      final pa = c.slotRect(dSrc).center;
+      final dDst = c.dragTarget;
+      final matched = dDst != null && board.canMatch(dSrc, dDst);
+      final pb = matched ? c.slotRect(dDst).center : dPos;
+      if ((pb - pa).distance > 12) {
+        final col = matched ? const Color(0xFF66DDB1) : const Color(0xFFFFD54F);
+        canvas.drawLine(
+          pa,
+          pb,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 12
+            ..strokeCap = StrokeCap.round
+            ..color = col.withValues(alpha: 0.28)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        );
+        canvas.drawLine(
+          pa,
+          pb,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.2
+            ..strokeCap = StrokeCap.round
+            ..color = col.withValues(alpha: 0.9),
+        );
+        canvas.drawCircle(pb, matched ? 13 : 9, Paint()..color = col.withValues(alpha: 0.35));
+        canvas.drawCircle(pb, matched ? 6 : 4.5, Paint()..color = const Color(0xFFFFFFFF));
+      }
     }
 
     // Eşleşen taşların uçuşu
@@ -592,9 +713,9 @@ class _BoardPainter extends CustomPainter {
     canvas.translate(-ctr.dx, -ctr.dy);
     final p = _imgPaint..color = Color.fromRGBO(255, 255, 255, alpha);
     if (mul >= 1) {
-      _drawImg(canvas, a.shadow, Rect.fromLTWH(pos.dx + 6, pos.dy + 10, kW + kD * 4, kH + kD * 4), p);
+      _drawImg(canvas, a.shadow, Rect.fromLTWH(pos.dx - 2, pos.dy + 6, kW + kDx + 16, kH + kDy + 20), p);
     }
-    _drawImg(canvas, a.body, Rect.fromLTWH(pos.dx, pos.dy, kW + kD, kH + kD), p);
+    _drawImg(canvas, a.body, Rect.fromLTWH(pos.dx, pos.dy, kW + kDx, kH + kDy), p);
     _drawImg(canvas, a.face(face), Rect.fromLTWH(pos.dx, pos.dy, kW, kH), p);
     if (glowing) {
       final top = RRect.fromRectAndRadius(Rect.fromLTWH(pos.dx, pos.dy, kW, kH), const Radius.circular(kW * 0.13));

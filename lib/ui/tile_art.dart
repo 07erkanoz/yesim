@@ -11,8 +11,9 @@ part 'tile_motifs.dart';
 
 /// Taş ölçüleri (tahta uzayı birimi).
 class TileMetrics {
-  final double w, h, depth;
-  const TileMetrics(this.w, this.h, this.depth);
+  final double w, h, dx, dy;
+  const TileMetrics(this.w, this.h, this.dy, [double? dx]) : dx = dx ?? 3.0;
+  double get depth => dy;
   double get radius => w * 0.13;
 }
 
@@ -61,14 +62,37 @@ class TilePalette {
     this.goldLight = const Color(0xFFFFD98A),
     this.amber = const Color(0xFFFFA726),
     this.embossLight = const Color(0xCCFFFFFF),
-    this.embossShadow = const Color(0x553A2A10),
+    this.embossShadow = const Color(0x403A2A10),
     this.frame = const Color(0x40B08A45),
-    this.inset = 0.11,
+    this.inset = 0.082,
     this.forceIndex = false,
     this.motif = 'klasik',
   });
 
-  static const klasik = TilePalette(id: 'klasik', name: 'Yeşim Klasik');
+  static const klasik = TilePalette(
+    id: 'klasik',
+    name: 'Yeşim Klasik',
+    ivoryTop: Color(0xFFFFFFFF),
+    ivoryMid: Color(0xFFFCF8EE),
+    ivoryBottom: Color(0xFFF1E7D2),
+    ivorySide: Color(0xFFE5D7B9),
+    ivorySideDark: Color(0xFFC5B28D),
+    seam: Color(0xFFC49A45),
+    jadeLight: Color(0xFF28A884),
+    jade: Color(0xFF178265),
+    jadeDark: Color(0xFF0A4A39),
+    ink: Color(0xFF101B2E),
+    inkSoft: Color(0xFF2C3B54),
+    red: Color(0xFFC62828),
+    redDark: Color(0xFF881313),
+    green: Color(0xFF158050),
+    greenDark: Color(0xFF0A4D2E),
+    greenLight: Color(0xFF4EB888),
+    blue: Color(0xFF1D4ED8),
+    blueDark: Color(0xFF102C80),
+    frame: Color(0x00000000),
+    inset: 0.07,
+  );
 
   static const botanik = TilePalette(
     id: 'botanik',
@@ -349,8 +373,8 @@ class TileArt {
 
   TileArt(this.m, this.dpr, {this.cornerIndex = false, this.palette = TilePalette.klasik}) {
     _p = palette;
-    body = _record(m.w + m.depth, m.h + m.depth, _paintBody);
-    shadow = _record(m.w + m.depth * 4, m.h + m.depth * 4, _paintShadow);
+    body = _record(m.w + m.dx, m.h + m.dy, _paintBody);
+    shadow = _record(m.w + m.dx + 16, m.h + m.dy + 20, _paintShadow);
     back = _record(m.w, m.h, _paintBack);
     shine = _record(m.w * 0.6, m.h * 1.8, (c) {
       final w = m.w * 0.6, h = m.h * 1.8;
@@ -447,100 +471,79 @@ class TileArt {
     }
   }
 
-  /// Gövde: yeşim taban, altın derz, fildişi yan yüz, bombeli üst yüz.
+  /// Gövde: Vita tarzı dikey ağırlıklı yeşim taban dudağı, ince yan duvar ve tertemiz fildişi yüz.
   void _paintBody(Canvas c) {
     final r = Radius.circular(m.radius);
-    final d = m.depth;
+    final dx = m.dx, dy = m.dy;
     final top = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, m.w, m.h), r);
 
-    // Kalınlık: alttan üste katmanlar.
+    // Kalınlık: alttan üste katmanlar (dikey ağırlıklı alt dudak + çok ince sağ pah).
     const steps = 16;
     for (var k = steps; k >= 1; k--) {
       final t = k / steps; // 1 = en alt
       final Color col;
-      if (t > 0.5) {
-        col = Color.lerp(_p.jade, _p.jadeDark, (t - 0.5) / 0.5)!;
-      } else if (t > 0.42) {
+      if (t > 0.46) {
+        col = Color.lerp(_p.jadeLight, _p.jadeDark, ((t - 0.46) / 0.54).clamp(0.0, 1.0))!;
+      } else if (t > 0.38) {
         col = _p.seam;
       } else {
-        col = Color.lerp(_p.ivorySide, _p.ivorySideDark, t / 0.42)!;
+        col = Color.lerp(_p.ivorySide, _p.ivorySideDark, (t / 0.38).clamp(0.0, 1.0))!;
       }
-      c.drawRRect(top.shift(Offset(d * t, d * t)), Paint()..color = col);
+      c.drawRRect(top.shift(Offset(dx * t, dy * t)), Paint()..color = col);
     }
-    // Yeşim tabanın parlak kenarı
+    // Yeşim tabanın parlak üst geçişi ve net dış taban konturu
     c.drawRRect(
-        top.shift(Offset(d * 0.56, d * 0.56)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.8
-          ..color = _p.jadeLight.withValues(alpha: 0.7));
-    c.drawRRect(
-        top.shift(Offset(d, d)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..color = const Color(0x55000000));
-
-    // Üst yüz: sol-üstten ışık alan fildişi
-    c.drawRRect(
-        top,
-        Paint()
-          ..shader = ui.Gradient.linear(Offset.zero, Offset(m.w * 0.6, m.h),
-              [_p.ivoryTop, _p.ivoryMid, _p.ivoryBottom], [0, 0.55, 1]));
-    c.drawRRect(
-        top,
-        Paint()
-          ..shader = ui.Gradient.radial(Offset(m.w * 0.28, m.h * 0.2), m.w * 0.75,
-              [const Color(0x66FFFFFF), const Color(0x00FFFFFF)]));
-    // Doku: çok soluk benekler ve ince damarlar (deterministik)
-    final rnd = math.Random(11);
-    final speck = Paint();
-    for (var k = 0; k < 90; k++) {
-      final pt = Offset(m.w * (0.06 + rnd.nextDouble() * 0.88), m.h * (0.05 + rnd.nextDouble() * 0.9));
-      speck.color = (rnd.nextBool() ? const Color(0xFF8A6A30) : const Color(0xFFFFFFFF))
-          .withValues(alpha: 0.05 + rnd.nextDouble() * 0.06);
-      c.drawCircle(pt, 0.3 + rnd.nextDouble() * 0.9, speck);
-    }
-    final grain = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.5;
-    for (var k = 0; k < 7; k++) {
-      final y0 = m.h * rnd.nextDouble();
-      grain.color = const Color(0xFF8A6A30).withValues(alpha: 0.035);
-      c.drawPath(
-          Path()
-            ..moveTo(m.w * 0.05, y0)
-            ..cubicTo(m.w * 0.35, y0 + (rnd.nextDouble() - 0.5) * 14, m.w * 0.65,
-                y0 + (rnd.nextDouble() - 0.5) * 14, m.w * 0.95, y0 + (rnd.nextDouble() - 0.5) * 8),
-          grain);
-    }
-    // Pah: sol-üst açık, sağ-alt koyu
-    c.drawRRect(
-        top.deflate(1.5),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2
-          ..shader = ui.Gradient.linear(Offset.zero, Offset(m.w, m.h), [
-            const Color(0xEEFFFFFF),
-            const Color(0x00FFFFFF),
-            const Color(0x33806040),
-          ], [0, 0.5, 1]));
-    c.drawRRect(
-        top,
+        top.shift(Offset(dx * 0.50, dy * 0.50)),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.9
-          ..color = _p.ivorySideDark.withValues(alpha: 0.9));
+          ..color = _p.jadeLight.withValues(alpha: 0.75));
+    c.drawRRect(
+        top.shift(Offset(dx, dy)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1
+          ..color = const Color(0x66000000));
+
+    // Üst yüz: lekesiz, pürüzsüz, yüksek okunaklıklı parlak fildişi
+    c.drawRRect(
+        top,
+        Paint()
+          ..shader = ui.Gradient.linear(Offset.zero, Offset(m.w * 0.45, m.h),
+              [_p.ivoryTop, _p.ivoryMid, _p.ivoryBottom], [0, 0.58, 1]));
+    c.drawRRect(
+        top,
+        Paint()
+          ..shader = ui.Gradient.radial(Offset(m.w * 0.3, m.h * 0.18), m.w * 0.8,
+              [const Color(0x55FFFFFF), const Color(0x00FFFFFF)]));
+
+    // Pah: üst/sol keskin beyaz ışık, alt kenar yumuşak fildişi geçişi
+    c.drawRRect(
+        top.deflate(1.2),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..shader = ui.Gradient.linear(Offset.zero, Offset(m.w * 0.5, m.h), [
+            const Color(0xF2FFFFFF),
+            const Color(0x22FFFFFF),
+            const Color(0x2E7A5C38),
+          ], [0, 0.55, 1]));
+    // Bitişik taşları birbirinden jilet gibi ayıran 1.1px temas çizgisi
+    c.drawRRect(
+        top,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.15
+          ..color = _p.ivorySideDark.withValues(alpha: 0.95));
   }
 
   void _paintShadow(Canvas c) {
-    final d = m.depth;
-    final rect = Rect.fromLTWH(d * 2, d * 2, m.w + d * 0.8, m.h + d * 0.8);
+    final rect = Rect.fromLTWH(8, 8, m.w + m.dx, m.h + m.dy);
     c.drawRRect(
-        RRect.fromRectAndRadius(rect, Radius.circular(m.radius * 1.4)),
+        RRect.fromRectAndRadius(rect, Radius.circular(m.radius * 1.15)),
         Paint()
-          ..color = const Color(0x80000000)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, d * 0.8));
+          ..color = const Color(0x78000000)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.5));
   }
 }
 
@@ -619,7 +622,7 @@ void _dots(Canvas c, Rect r, int n) {
     _bead(c, p, rad * 0.8, _p.red, _p.redDark);
     return;
   }
-  final rad = r.width * (n <= 4 ? 0.18 : (n <= 6 ? 0.155 : 0.13));
+  final rad = r.width * (n <= 4 ? 0.192 : (n <= 6 ? 0.164 : 0.138));
   final b = (_p.blue, _p.blueDark), g = (_p.green, _p.greenDark), rd = (_p.red, _p.redDark);
   // Her sayının sabit, dengeli renk düzeni (rastgele karışım yok).
   final scheme = switch (n) {
@@ -686,8 +689,8 @@ void _bamboo(Canvas c, Rect r, int n) {
     return;
   }
   final pts = _pips[n]!;
-  final len = r.height * (n <= 3 ? 0.42 : (n <= 6 ? 0.3 : 0.23));
-  final wid = r.width * 0.18;
+  final len = r.height * (n <= 3 ? 0.43 : (n <= 6 ? 0.31 : 0.24));
+  final wid = r.width * 0.195;
   for (var i = 0; i < pts.length; i++) {
     final mid = n >= 5 && n.isOdd && i == pts.length ~/ 2;
     _stick(c, _at(r, pts[i]), wid, len, mid ? _p.red : _p.green, mid ? _p.redDark : _p.greenDark);
@@ -714,7 +717,7 @@ void _embossed(Canvas c, String s, Offset center, double size, Color col) {
 }
 
 void _numeral(Canvas c, Rect r, int n) {
-  _embossed(c, '$n', Offset(r.center.dx, r.top + r.height * 0.36), r.height * 0.56, _p.ink);
+  _embossed(c, '$n', Offset(r.center.dx, r.top + r.height * 0.37), r.height * 0.60, _p.ink);
   // Lal mühür: elmas içinde altın nokta
   final seal = Rect.fromCenter(center: Offset(r.center.dx, r.bottom - r.height * 0.15), width: r.width * 0.56, height: r.height * 0.2);
   final path = Path()
@@ -941,8 +944,23 @@ void _cornerIndex(Canvas c, Rect r, int f) {
   };
   final s = '${TileFace.rankOf(f)}${suitLetter[TileFace.suitOf(f)]}';
   final tp = TextPainter(
-    text: TextSpan(text: s, style: TextStyle(fontFamily: 'Nunito', fontSize: r.height * 0.13, color: _p.ink, fontWeight: FontWeight.w800)),
+    text: TextSpan(
+      text: s,
+      style: TextStyle(
+        fontFamily: 'Nunito',
+        fontSize: r.height * 0.14,
+        color: _p.ink,
+        fontWeight: FontWeight.w900,
+        height: 1.0,
+      ),
+    ),
     textDirection: TextDirection.ltr,
   )..layout();
-  tp.paint(c, Offset(r.left + r.width * 0.06, r.top + r.height * 0.03));
+  final pos = Offset(r.left + r.width * 0.055, r.top + r.height * 0.035);
+  final bg = RRect.fromRectAndRadius(
+    Rect.fromLTWH(pos.dx - 2.5, pos.dy - 1.5, tp.width + 5, tp.height + 3),
+    const Radius.circular(4),
+  );
+  c.drawRRect(bg, Paint()..color = _p.ivoryTop.withValues(alpha: 0.82));
+  tp.paint(c, pos);
 }

@@ -11,13 +11,14 @@ import '../core/game.dart';
 import '../core/layout.dart';
 import 'board_3d.dart' show hitTest3d;
 
-/// Tahta uzayı ölçüleri (taş genişliği 100 birim).
-const double kW = 100, kH = 130, kD = 18;
+/// Tahta uzayı ölçüleri (taş genişliği 100 birim; katman ofseti Vita tarzı dikey ağırlıklı).
+const double kW = 100, kH = 130, kDx = 3, kDy = 13, kD = kDy;
 
-double boardFitPadding(Size size) => math.min(12.0, size.shortestSide * .026);
+double boardFitPadding(Size size, {bool large = false}) =>
+    math.min(large ? 6.0 : 11.0, size.shortestSide * (large ? .015 : .024));
 
-double maxAutoFitScale(Size size) =>
-    math.min(size.shortestSide / 3.6, 180.0) / kW;
+double maxAutoFitScale(Size size, {bool large = false}) =>
+    math.min(size.shortestSide / (large ? 2.55 : 3.15), large ? 225.0 : 195.0) / kW;
 
 enum BoardEvent { won, stuck, matched, changed }
 
@@ -137,10 +138,25 @@ class BoardController extends ChangeNotifier {
   int? hovered;
   double time = 0;
   double _lastMatchTime = -10;
+  double lastActionTime = 0;
   int combo = 0;
+  int score = 0;
+  final List<int> _scoreStack = [];
   int hintsUsed = 0, undosUsed = 0, shufflesUsed = 0;
   double elapsed = 0;
   bool _won = false;
+
+  /// Büyük taş ölçekleme tercihi.
+  bool largeTiles = true;
+
+  /// Sürükleyerek eşleştirme (2B yakınlaştırmasız mod).
+  int? dragSource;
+  int? dragTarget;
+  Offset? dragPos;
+
+  /// Otomatik Bitir sırası.
+  final List<(double, int, int)> _autoQueue = [];
+  bool autoCompleting = false;
 
   // Karıştırma animasyonu
   double shuffleT = -1;
@@ -168,6 +184,22 @@ class BoardController extends ChangeNotifier {
 
   /// Kombo penceresi (Kombo Ustası yeteneğiyle uzar).
   double comboWindow = 3.2;
+
+  /// Super Combo zaman çubuğu için kalan oran (0..1).
+  double get comboRemaining {
+    if (combo < 2 || _won || _lastMatchTime < 0) return 0;
+    final dt = time - _lastMatchTime;
+    if (dt < 0 || dt >= comboWindow) return 0;
+    return (1.0 - dt / comboWindow).clamp(0.0, 1.0);
+  }
+
+  /// Otomatik Bitir düğmesi gösterilebilir mi.
+  bool get canAutoComplete =>
+      !_won &&
+      !autoCompleting &&
+      shuffleT < 0 &&
+      _dragonQueue.isEmpty &&
+      game.canAutoComplete;
 
   /// Oyun saati gerçek zamanla ilerler (animasyon olmasa da). Ekran her
   /// saniye çağırır.
@@ -313,6 +345,15 @@ class BoardController extends ChangeNotifier {
     hintsUsed = undosUsed = shufflesUsed = 0;
     elapsed = 0;
     combo = 0;
+    score = 0;
+    _scoreStack.clear();
+    _lastMatchTime = -10;
+    lastActionTime = time;
+    _autoQueue.clear();
+    autoCompleting = false;
+    dragSource = null;
+    dragTarget = null;
+    dragPos = null;
     _won = false;
     _setup(deal: true);
     notifyListeners();
@@ -327,8 +368,7 @@ class BoardController extends ChangeNotifier {
       ..sort((a, b) {
         final sa = slots[a], sb = slots[b];
         if (sa.z != sb.z) return sa.z.compareTo(sb.z);
-        final da = sa.x + sa.y, db = sb.x + sb.y;
-        if (da != db) return da.compareTo(db);
+        if (sa.y != sb.y) return sa.y.compareTo(sb.y);
         return sa.x.compareTo(sb.x);
       });
     _dealSounds.clear();
@@ -363,7 +403,8 @@ class BoardController extends ChangeNotifier {
   Offset slotPos(int i) {
     final s = geo.layout.slots[i];
     if (active3d) return Offset(s.x * kW / 2, s.y * kH / 2);
-    return Offset(s.x * kW / 2 - s.z * kD, s.y * kH / 2 - s.z * kD) - parallax * (s.z * 2.5);
+    return Offset(s.x * kW / 2 - s.z * kDx, s.y * kH / 2 - s.z * kDy) -
+        Offset(parallax.dx * 1.0, parallax.dy * 2.0) * s.z.toDouble();
   }
 
   Rect slotRect(int i) {
@@ -374,11 +415,23 @@ class BoardController extends ChangeNotifier {
   Rect _boundsOf(Iterable<int> slots) {
     Rect? r;
     for (final i in slots) {
-      final rr = slotRect(i).inflate(0).translate(0, 0);
-      final full = Rect.fromLTRB(rr.left, rr.top, rr.right + kD, rr.bottom + kD);
+      final rr = slotRect(i);
+      final full = Rect.fromLTRB(rr.left, rr.top, rr.right + kDx, rr.bottom + kDy);
       r = r == null ? full : r.expandToInclude(full);
     }
-    return r ?? Rect.fromLTWH(0, 0, kW, kH);
+    return r ?? const Rect.fromLTWH(0, 0, kW, kH);
+  }
+
+  void setLargeTiles(bool on) {
+    if (largeTiles == on) return;
+    largeTiles = on;
+    if (!viewSize.isEmpty) {
+      final target = _fitCamera(_boundsOf(board.presentSlots()));
+      _camFrom = camera.isEmpty ? target : camera;
+      _camTo = target;
+      _camT = 0;
+      _kick();
+    }
   }
 
   /// Görünüm boyutu değiştiğinde ya da taşlar azaldığında kamerayı ayarla.
@@ -393,10 +446,13 @@ class BoardController extends ChangeNotifier {
 
   Rect _fitCamera(Rect content) {
     if (viewSize.isEmpty) return content;
-    final padding = boardFitPadding(viewSize);
+    final padding = boardFitPadding(viewSize, large: largeTiles);
     final horizontal = (viewSize.width - 2 * padding) / content.width;
     final vertical = (viewSize.height - 2 * padding) / content.height;
-    final scale = math.min(math.min(horizontal, vertical), maxAutoFitScale(viewSize));
+    final scale = math.min(
+      math.min(horizontal, vertical),
+      maxAutoFitScale(viewSize, large: largeTiles),
+    );
     return Rect.fromCenter(
       center: content.center,
       width: viewSize.width / scale,
@@ -405,10 +461,12 @@ class BoardController extends ChangeNotifier {
   }
 
   void _maybeRefit() {
+    if (board.isCleared || viewSize.isEmpty) return;
     final target = _fitCamera(_boundsOf(board.presentSlots()));
-    // Yalnızca belirgin değişimde kamerayı oynat (oyuncunun altından kaymasın).
-    if ((target.width - camera.width).abs() / camera.width < 0.1 &&
-        (target.center - camera.center).distance < kW * 0.8) {
+    // Taşlar azaldıkça kamerayı yumuşakça yakınlaştır.
+    if ((target.width - camera.width).abs() / camera.width < 0.055 &&
+        (target.height - camera.height).abs() / camera.height < 0.055 &&
+        (target.center - camera.center).distance < kW * 0.55) {
       return;
     }
     _camFrom = camera;
@@ -580,7 +638,9 @@ class BoardController extends ChangeNotifier {
   }
 
   void tapAt(Offset view) {
-    if (_won || shuffleT >= 0) return;
+    if (_won || shuffleT >= 0 || autoCompleting) return;
+    lastActionTime = time;
+    dragCancel();
     final i = hitTest(view);
     if (i == null) return;
     _clearHint();
@@ -612,13 +672,103 @@ class BoardController extends ChangeNotifier {
     _kick();
   }
 
+  void dragStart(Offset view) {
+    if (_won || shuffleT >= 0 || autoCompleting || active3d || zoomed) return;
+    final s = hitTest(view);
+    if (s == null || !board.present[s] || !board.isFree(s)) return;
+    lastActionTime = time;
+    dragSource = s;
+    dragTarget = null;
+    dragPos = toBoard(view);
+    _updateLiftTargets();
+    _kick();
+  }
+
+  void dragUpdate(Offset view) {
+    final src = dragSource;
+    if (src == null) return;
+    if (_won || shuffleT >= 0 || autoCompleting || active3d || zoomed || !board.present[src]) {
+      dragCancel();
+      return;
+    }
+    dragPos = toBoard(view);
+    final t = hitTest(view);
+    dragTarget = (t != null && t != src && board.present[t]) ? t : null;
+    _updateLiftTargets();
+    _kick();
+  }
+
+  void dragEnd() {
+    final src = dragSource;
+    final dst = dragTarget;
+    if (src == null) return;
+    dragSource = null;
+    dragTarget = null;
+    dragPos = null;
+    if (_won || shuffleT >= 0 || autoCompleting || !board.present[src]) {
+      _updateLiftTargets();
+      _kick();
+      return;
+    }
+    lastActionTime = time;
+    if (dst != null && dst != src && board.present[dst]) {
+      if (board.canMatch(src, dst)) {
+        _clearHint();
+        _freeBefore = board.freeSlots().toSet();
+        game.selected = null;
+        game.tap(src);
+        final r = game.tap(dst);
+        if (r is Matched) _onMatch(src, dst);
+      } else if (!board.isFree(dst)) {
+        vis[dst].shake = 0.26;
+        if (board.isFrozen(dst)) Sfx.instance.iceTap();
+        for (final j in board.blockersOf(dst)) {
+          vis[j].flash = 0.9;
+        }
+        game.selected = src;
+        Sfx.instance.blocked(pan: _pan(dst));
+        HapticFeedback.lightImpact();
+      } else {
+        vis[dst].shake = 0.22;
+        game.selected = src;
+        Sfx.instance.blocked(pan: _pan(dst));
+        HapticFeedback.lightImpact();
+      }
+    } else if (board.isFree(src)) {
+      game.selected = src;
+      vis[src].pop = popDur;
+      Sfx.instance.select(pan: _pan(src));
+      HapticFeedback.selectionClick();
+    }
+    _updateLiftTargets();
+    _kick();
+  }
+
+  void dragCancel() {
+    if (dragSource == null && dragTarget == null && dragPos == null) return;
+    dragSource = null;
+    dragTarget = null;
+    dragPos = null;
+    _updateLiftTargets();
+    _kick();
+  }
+
   Set<int> _freeBefore = {};
 
-  static const _praise = {3: 'Güzel!', 5: 'Harika!', 7: 'Muhteşem!', 10: 'Efsane!'};
+  static const _praise = {
+    3: 'Güzel!',
+    5: 'Süper Kombo!',
+    7: 'Muhteşem!',
+    10: 'Efsane!',
+  };
 
   void _onMatch(int a, int b) {
     combo = (time - _lastMatchTime < comboWindow) ? combo + 1 : 1;
     _lastMatchTime = time;
+    lastActionTime = time;
+    final gained = 100 * math.min<int>(combo, 10);
+    score += gained;
+    _scoreStack.add(gained);
     final ra = slotRect(a), rb = slotRect(b);
     final meet = Offset.lerp(ra.center, rb.center, 0.5)! + const Offset(0, -kH * 0.25);
     final aLeft = ra.center.dx <= rb.center.dx;
@@ -628,9 +778,13 @@ class BoardController extends ChangeNotifier {
     Sfx.instance.match(combo, pan: _pan(a));
     HapticFeedback.mediumImpact();
     if (combo >= 2) {
-      final word = _praise[combo];
-      texts.add(FloatText(meet + const Offset(0, -kH * 0.5), word == null ? 'x$combo' : '$word  x$combo',
-          combo >= 5 ? const Color(0xFFFFD54F) : const Color(0xFFFFFFFF)));
+      final word = _praise[combo] ?? (combo >= 5 ? 'Süper Kombo!' : null);
+      final label = word == null ? 'x$combo  +$gained' : '$word  x$combo';
+      texts.add(FloatText(
+        meet + const Offset(0, -kH * 0.5),
+        label,
+        combo >= 5 ? const Color(0xFFFFD54F) : const Color(0xFFFFFFFF),
+      ));
     }
     if (combo >= 3) shakeAmp = math.min(4.0 + combo * 1.5, 14);
     // Bu eşleşmeyle serbest kalan taşlar: ışık süzülür, hafifçe zıplar.
@@ -685,10 +839,15 @@ class BoardController extends ChangeNotifier {
   }
 
   void _updateLiftTargets() {
+    final src = dragSource;
+    final dst = dragTarget;
+    final dstMatches = src != null && dst != null && board.canMatch(src, dst);
     for (var i = 0; i < vis.length; i++) {
-      vis[i].liftTarget = game.selected == i
+      vis[i].liftTarget = (game.selected == i || src == i)
           ? 1
-          : (hovered == i ? 0.35 : 0);
+          : (dstMatches && dst == i)
+              ? 0.65
+              : (hovered == i ? 0.35 : 0);
     }
   }
 
@@ -707,14 +866,36 @@ class BoardController extends ChangeNotifier {
 
   bool get isWon => _won;
 
+  /// Kalan açık taşları hızlı ve tatmin edici bir seriyle otomatik temizler.
+  bool startAutoComplete() {
+    if (!canAutoComplete) return false;
+    final plan = game.autoCompletePlan();
+    if (plan == null || plan.isEmpty) return false;
+    autoCompleting = true;
+    dragCancel();
+    _clearHint();
+    game.selected = null;
+    _autoQueue.clear();
+    for (var k = 0; k < plan.length; k++) {
+      _autoQueue.add((time + 0.04 + k * 0.095, plan[k].$1, plan[k].$2));
+    }
+    _updateLiftTargets();
+    _kick();
+    return true;
+  }
+
   void undo() {
-    if (shuffleT >= 0) return;
+    if (shuffleT >= 0 || autoCompleting) return;
     final e = game.undo();
     if (e == null) return;
     undosUsed++;
+    lastActionTime = time;
     _clearHint();
     switch (e) {
       case MatchEntry(:final a, :final b):
+        if (_scoreStack.isNotEmpty) {
+          score = math.max<int>(0, score - _scoreStack.removeLast());
+        }
         flyers.removeWhere((f) => f.slot == a || f.slot == b);
         shownFaces[a] = board.faces[a];
         shownFaces[b] = board.faces[b];
@@ -742,6 +923,7 @@ class BoardController extends ChangeNotifier {
   }
 
   void redo() {
+    if (autoCompleting) return;
     final e = game.redo();
     if (e == null) return;
     switch (e) {
@@ -755,7 +937,8 @@ class BoardController extends ChangeNotifier {
   }
 
   void hint() {
-    if (shuffleT >= 0 || _won) return;
+    if (shuffleT >= 0 || _won || autoCompleting) return;
+    lastActionTime = time;
     final m = game.hint();
     if (m == null) {
       onEvent?.call(BoardEvent.stuck);
@@ -776,7 +959,8 @@ class BoardController extends ChangeNotifier {
   }
 
   void shuffle() {
-    if (shuffleT >= 0 || _won) return;
+    if (shuffleT >= 0 || _won || autoCompleting) return;
+    lastActionTime = time;
     if (!game.shuffle()) return;
     shufflesUsed++;
     _clearHint();
@@ -978,7 +1162,8 @@ class BoardController extends ChangeNotifier {
     if (_yawVel != 0 || _pitchVel != 0 || _yawHome) return true;
     if ((pitch - (mode3d ? _pitchUser : 0)).abs() > 0.001) return true;
     if (!mode3d && yaw.abs() > 0.002) return true;
-    if (bolts.isNotEmpty || _dragonQueue.isNotEmpty || time < lanternUntil || timeFrozen) return true;
+    if (bolts.isNotEmpty || _dragonQueue.isNotEmpty || _autoQueue.isNotEmpty || autoCompleting || time < lanternUntil || timeFrozen) return true;
+    if (dragSource != null || comboRemaining > 0) return true;
     if (tutorialPair != null) return true;
     if ((parallax - _parallaxTarget).distance > 0.002) return true;
     if (flyers.isNotEmpty || particles.isNotEmpty || rings.isNotEmpty || texts.isNotEmpty) {
@@ -1032,6 +1217,15 @@ class BoardController extends ChangeNotifier {
         _fireBurst(slotRect(a).center);
         _fireBurst(slotRect(b).center);
         _forceMatch(a, b);
+      }
+    }
+    while (_autoQueue.isNotEmpty && time >= _autoQueue.first.$1) {
+      final (_, a, b) = _autoQueue.removeAt(0);
+      if (board.present[a] && board.present[b] && board.canMatch(a, b)) {
+        _forceMatch(a, b);
+      }
+      if (_autoQueue.isEmpty) {
+        autoCompleting = false;
       }
     }
     if (lantern.isNotEmpty && time >= lanternUntil) lantern.clear();

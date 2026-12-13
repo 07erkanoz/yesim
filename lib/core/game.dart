@@ -222,11 +222,20 @@ class Game {
     return g;
   }
 
-  factory Game.newGame(Layout layout, int seed, {Geometry? geometry, int? distinctGroups}) {
+  factory Game.newGame(
+    Layout layout,
+    int seed, {
+    Geometry? geometry,
+    int? distinctGroups,
+    double? difficulty,
+  }) {
     final geo = geometry ?? Geometry(layout);
     final rng = Rng(seed);
     final gen = Generator(geo, rng);
-    final board = gen.newBoard(distinctGroups: distinctGroups);
+    final board = gen.newBoard(
+      distinctGroups: distinctGroups,
+      difficulty: difficulty,
+    );
     return Game._(layout, seed, geo, board, rng, gen.lastSolution);
   }
 
@@ -345,18 +354,121 @@ class Game {
     return true;
   }
 
-  /// Akıllı ipucu: çözüm yolundaki ilk hamle; çözücü karar veremezse
-  /// herhangi bir geçerli hamle.
+  /// Bir hamlenin tahtada yeni açacağı taşlara göre öncelik puanı.
+  int _moveUnlockScore(int a, int b) {
+    var score = (geo.layout.slots[a].z + geo.layout.slots[b].z) * 4;
+    if (specialOf(a) == Special.key || specialOf(b) == Special.key) score += 40;
+    final candidates = <int>{
+      ...geo.covers[a],
+      ...geo.covers[b],
+      ...geo.left[a],
+      ...geo.right[a],
+      ...geo.left[b],
+      ...geo.right[b],
+      ...geo.neighbors[a],
+      ...geo.neighbors[b],
+    };
+    final freeBefore = <int>{
+      for (final j in candidates)
+        if (j != a && j != b && board.present[j] && board.isFree(j)) j,
+    };
+    board.remove(a, b);
+    for (final j in candidates) {
+      if (j != a &&
+          j != b &&
+          board.present[j] &&
+          !freeBefore.contains(j) &&
+          board.isFree(j)) {
+        score += 12;
+      }
+    }
+    board.restore(a, b);
+    return score;
+  }
+
+  /// Akıllı ipucu: çözüm yolunu bozmayan açık hamleler arasından en çok yeni
+  /// taş açacak hamleyi önceliklendirir; çözücü karar veremezse mevcut
+  /// hamlelerden en çok taş açanı seçer.
   Move? hint({int maxNodes = 50000}) {
     if (_solution == null) {
       final r = Solver.solve(board, maxNodes: maxNodes);
       if (r.status == Solvability.solvable) _solution = r.moves;
     }
     final sol = _solution;
-    if (sol != null && sol.isNotEmpty) return sol.first;
-    final m = board.availableMoves();
-    return m.isEmpty ? null : m.first;
+    if (sol != null && sol.isNotEmpty) {
+      Move? best;
+      var bestScore = -1;
+      for (final m in sol) {
+        if (!board.canMatch(m.$1, m.$2)) continue;
+        final sc = _moveUnlockScore(m.$1, m.$2);
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = m;
+        }
+      }
+      if (best != null) return best;
+      if (board.canMatch(sol.first.$1, sol.first.$2)) return sol.first;
+    }
+    final moves = board.availableMoves();
+    if (moves.isEmpty) return null;
+    var best = moves.first;
+    var bestScore = _moveUnlockScore(best.$1, best.$2);
+    for (var i = 1; i < moves.length; i++) {
+      final sc = _moveUnlockScore(moves[i].$1, moves[i].$2);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = moves[i];
+      }
+    }
+    return best;
   }
+
+  /// Otomatik Bitir için kalan tüm taşları temizleyen doğrulanmış hamle sırası.
+  /// Üst üste binen, donmuş veya kilitli taş varken null döner.
+  List<Move>? autoCompletePlan() {
+    if (board.isCleared) return null;
+    var allFree = true;
+    for (var i = 0; i < board.size; i++) {
+      if (!board.present[i]) continue;
+      if (board.isCovered(i) || board.isFrozen(i) || board.isLocked(i)) {
+        return null;
+      }
+      if (!board.isFree(i)) allFree = false;
+    }
+    if (!allFree && board.remaining > 16) return null;
+
+    final sol = _solution;
+    if (sol != null && sol.length * 2 == board.remaining && _replays(sol)) {
+      return List.of(sol);
+    }
+    if (allFree) {
+      final byGroup = <int, List<int>>{};
+      for (var i = 0; i < board.size; i++) {
+        if (board.present[i]) {
+          byGroup.putIfAbsent(TileFace.matchGroup(board.faces[i]), () => []).add(i);
+        }
+      }
+      final plan = <Move>[];
+      for (final g in byGroup.values) {
+        if (g.length.isOdd) return null;
+        for (var k = 0; k + 1 < g.length; k += 2) {
+          plan.add((g[k], g[k + 1]));
+        }
+      }
+      if (_replays(plan)) {
+        _solution = plan;
+        return plan;
+      }
+    }
+    final r = Solver.solve(board, maxNodes: 8000);
+    if (r.status == Solvability.solvable && _replays(r.moves)) {
+      _solution = r.moves;
+      return List.of(r.moves);
+    }
+    return null;
+  }
+
+  bool get canAutoComplete => autoCompletePlan() != null;
 
   /// Çözüm biliniyorsa anında; değilse çözücüyle (bulursa saklar).
   Solvability solvability({int maxNodes = 50000}) {

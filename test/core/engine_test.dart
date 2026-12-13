@@ -225,4 +225,53 @@ void main() {
       }
     }
   });
+
+  test('otomatik bitir: üst üste binen taş varken kapalı, son düz katmanda tam temizler', () {
+    final g = Game.newGame(turtle, 17);
+    expect(g.canAutoComplete, isFalse);
+    while (g.board.remaining > 12) {
+      final m = g.hint()!;
+      g.tap(m.$1);
+      g.tap(m.$2);
+    }
+    // Kalan taşlarda üst üste binen varsa onları da açana kadar devam et.
+    while (!g.isWon && g.board.presentSlots().any(g.board.isCovered)) {
+      final m = g.hint()!;
+      g.tap(m.$1);
+      g.tap(m.$2);
+    }
+    if (!g.isWon) {
+      final plan = g.autoCompletePlan();
+      expect(plan, isNotNull);
+      expect(replay(g.board, plan!), isTrue);
+    }
+  });
+
+  test('klasik çiçek/mevsim grup eşleşmesi 144 taşta çözülebilir tahta üretir', () {
+    TileFace.groupFlowersAndSeasons = true;
+    addTearDown(() => TileFace.groupFlowersAndSeasons = false);
+    expect(TileFace.matches(34, 37), isTrue);
+    expect(TileFace.matches(38, 41), isTrue);
+    expect(TileFace.matches(34, 38), isFalse);
+    for (var seed = 1; seed <= 8; seed++) {
+      final g = Game.newGame(turtle, seed, difficulty: 0.25);
+      expect(g.board.size, 144);
+      final r = Solver.solve(g.board, maxNodes: 500000);
+      expect(r.status, Solvability.solvable);
+      expect(replay(g.board, r.moves), isTrue);
+    }
+  });
+
+  test('zorluk eğrisi: kolay ve zor profiller %100 çözülebilir üretir', () {
+    var easyOpen = 0, hardOpen = 0;
+    for (var seed = 1; seed <= 12; seed++) {
+      final easy = Game.newGame(turtle, seed, difficulty: 0.15, distinctGroups: 18);
+      final hard = Game.newGame(turtle, seed, difficulty: 0.90, distinctGroups: 18);
+      easyOpen += easy.board.availableMoves().length;
+      hardOpen += hard.board.availableMoves().length;
+      expect(easy.solvability(), Solvability.solvable);
+      expect(hard.solvability(), Solvability.solvable);
+    }
+    expect(easyOpen, greaterThan(hardOpen));
+  });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/levels.dart';
+import '../core/tile.dart';
 import 'powers.dart';
 
 /// Masa temaları (serbest oyunda seçilir; macerada bölümün masası kullanılır).
@@ -39,9 +40,14 @@ class Progress extends ChangeNotifier {
   bool sound = true;
   bool powerSave = false;
   bool cornerIndex = false;
-  double dim = 0.13;
+  double dim = 0.32;
+  bool largeTiles = true;
+  bool highlightMatches = false;
+  bool autoCompleteAuto = false;
+  bool classicFlowerSeason = false;
   int gamesWon = 0;
   int bestSeconds = 0;
+  int bestScore = 0;
 
   /// Güç stokları ve yetenek seviyeleri.
   final Map<String, int> powerCounts = {};
@@ -75,7 +81,7 @@ class Progress extends ChangeNotifier {
 
   /// Bir taş seti açık mı: ulaşılan durakların setleri ve açılış listesi.
   bool tileSetUnlocked(String id) {
-    if (id == 'klasik') return true;
+    if (id == 'klasik' || id == 'kontrast') return true;
     for (var k = 0; k * levelsPerChapter < completed + 1; k++) {
       if (chapterTileSet(k * levelsPerChapter + 1) == id) return true;
     }
@@ -172,8 +178,18 @@ class Progress extends ChangeNotifier {
       sound = j['sound'] as bool? ?? true;
       powerSave = j['powerSave'] as bool? ?? false;
       cornerIndex = j['cornerIndex'] as bool? ?? false;
-      dim = (j['dim'] as num?)?.toDouble() ?? 0.13;
+      final savedDim = (j['dim'] as num?)?.toDouble();
+      final dimMigrated = j['vitaDim'] as bool? ?? false;
+      dim = (savedDim == null || (!dimMigrated && (savedDim - 0.13).abs() < 0.005))
+          ? 0.32
+          : savedDim;
+      largeTiles = j['largeTiles'] as bool? ?? true;
+      highlightMatches = j['highlightMatches'] as bool? ?? false;
+      autoCompleteAuto = j['autoCompleteAuto'] as bool? ?? false;
+      classicFlowerSeason = j['classicFS'] as bool? ?? false;
+      TileFace.groupFlowersAndSeasons = classicFlowerSeason;
       gamesWon = j['gamesWon'] as int? ?? 0;
+      bestScore = j['bestScore'] as int? ?? 0;
       powerCounts
         ..clear()
         ..addAll(((j['powers'] as Map?) ?? {}).map((k, v) => MapEntry(k as String, v as int)));
@@ -242,7 +258,13 @@ class Progress extends ChangeNotifier {
           'powerSave': powerSave,
           'cornerIndex': cornerIndex,
           'dim': dim,
+          'vitaDim': true,
+          'largeTiles': largeTiles,
+          'highlightMatches': highlightMatches,
+          'autoCompleteAuto': autoCompleteAuto,
+          'classicFS': classicFlowerSeason,
           'gamesWon': gamesWon,
+          'bestScore': bestScore,
           'powers': powerCounts,
           'talents': talentLevels,
           'daily': dailyDone.toList(),
