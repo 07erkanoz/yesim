@@ -67,6 +67,20 @@ jobs:
           echo "YESIM_KEY_PROPERTIES=$RUNNER_TEMP/key.properties" >> "$GITHUB_ENV"
       - run: flutter pub get
       - run: flutter test
+      - name: Gradle eklenti depoları
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central.init.gradle.kts <<'EOF'
+          beforeSettings {
+              pluginManagement {
+                  repositories {
+                      google()
+                      mavenCentral()
+                      gradlePluginPortal()
+                  }
+              }
+          }
+          EOF
       - run: flutter build apk --release --build-name=${{ needs.hazirlik.outputs.surum }} --build-number=${{ needs.hazirlik.outputs.derleme }}
       - name: İmzayı doğrula
         run: |
