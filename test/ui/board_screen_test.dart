@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yesim/state/progress.dart';
+import 'package:yesim/ui/board_controller.dart' show vitaTrayRect;
 import 'package:yesim/ui/board_view.dart';
 import 'package:yesim/ui/game_screen.dart';
 
@@ -72,8 +73,14 @@ void main() {
       expect(viewport.height, greaterThanOrEqualTo(screen.height - 110));
       for (final slot in controller.board.presentSlots()) {
         final tile = controller.slotRect(slot);
-        expect(viewport.contains(controller.toView(tile.topLeft)), isTrue);
-        expect(viewport.contains(controller.toView(tile.bottomRight)), isTrue);
+        final topLeft = controller.toView(tile.topLeft);
+        final bottomRight = controller.toView(tile.bottomRight);
+        expect(viewport.contains(topLeft), isTrue);
+        expect(viewport.contains(bottomRight), isTrue);
+        if (controller.game.trayMode) {
+          final tray = vitaTrayRect(viewport.size);
+          expect(topLeft.dy, greaterThanOrEqualTo(tray.bottom));
+        }
       }
     }
 
@@ -192,6 +199,103 @@ void main() {
       }
     }
     expect(c.isWon, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('all 4 special powers work in 5-slot tray mode and combo lives in top bar', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(744, 826);
+
+    final progress = Progress.instance
+      ..completed = 20
+      ..view3d = false
+      ..classicSolitaire = false
+      ..noSave = true
+      ..sound = false;
+    progress.powerCounts
+      ..['lightning'] = 2
+      ..['lantern'] = 2
+      ..['hourglass'] = 2
+      ..['dragon'] = 2;
+    addTearDown(() {
+      progress.powerCounts.clear();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(fontFamily: 'Nunito'),
+        home: GameScreen(config: GameConfig.level(20)),
+      ),
+    );
+    for (var i = 0; i < 45; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    final boardFinder = find.byType(BoardView);
+    final c = tester.widget<BoardView>(boardFinder).controller;
+    final trayRect = vitaTrayRect(tester.getSize(boardFinder));
+
+    // Bölüm 20 katlanabilir ekran boyutunda bile ahşap yuva ile tahta taşları çakışmamalı.
+    for (final slot in c.board.presentSlots()) {
+      final topLeft = c.toView(c.slotRect(slot).topLeft);
+      expect(topLeft.dy, greaterThanOrEqualTo(trayRect.bottom));
+    }
+
+    // Yuvaya 2 farklı taş koy.
+    final free = c.board.freeSlots();
+    c.tapAt(c.toView(c.slotRect(free[0]).center));
+    final secondFree = free.firstWhere(
+      (s) => s != free[0] && c.board.faces[s] != c.board.faces[free[0]],
+    );
+    c.tapAt(c.toView(c.slotRect(secondFree).center));
+    expect(c.game.tray.length, 2);
+
+    // 1) Fener: yuvadaki taşlar ve tahtadaki eşleri aydınlanır.
+    await tester.tap(find.text('Fener'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(progress.power('lantern'), 1);
+    expect(c.lantern.isNotEmpty, isTrue);
+    expect(c.trayLantern.isNotEmpty, isTrue);
+
+    // 2) Kum Saati: süre donar ve kombo penceresi genişler.
+    await tester.tap(find.text('Kum Saati'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(progress.power('hourglass'), 1);
+    expect(c.timeFrozen, isTrue);
+    expect(c.effectiveComboWindow, greaterThanOrEqualTo(12.0));
+
+    // 3) Yıldırım: yuvadaki bir taşı tahtadaki eşiyle (kapalı olsa dahi) yok eder.
+    final beforeLightning = c.game.activeTiles;
+    await tester.tap(find.text('Yıldırım'));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(progress.power('lightning'), 1);
+    expect(c.game.activeTiles, beforeLightning - 2);
+    expect(c.game.tray.length, 1);
+
+    // 4) Ejder Nefesi: kalan yuva taşını ve tahtadan 2 çifti daha toplam 3 çift (6 taş) yok eder.
+    final beforeDragon = c.game.activeTiles;
+    await tester.tap(find.text('Ejder Nefesi'));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(progress.power('dragon'), 1);
+    expect(c.game.activeTiles, beforeDragon - 6);
+    expect(c.game.tray, isEmpty);
+    expect(c.combo, greaterThanOrEqualTo(2));
+
+    // Aktif kombo yazısı üst çubukta görünmeli, tahta alanındaki ahşap yuvanın üstünde olmamalı.
+    final comboFinder = find.textContaining('KOMBO x');
+    expect(comboFinder, findsOneWidget);
+    final boardTopGlobal = tester.getTopLeft(boardFinder).dy;
+    expect(tester.getBottomRight(comboFinder).dy, lessThanOrEqualTo(boardTopGlobal));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));

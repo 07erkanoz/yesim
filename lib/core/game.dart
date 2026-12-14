@@ -38,6 +38,14 @@ class TrayEntry extends HistoryEntry {
   TrayEntry(this.slot, {this.matchedWith, this.matchedAtIndex = 0});
 }
 
+/// Güçlerle (Yıldırım / Ejder Nefesi) doğrudan kaldırılan çift kaydı.
+class ForceMatchEntry extends HistoryEntry {
+  final int a, b;
+  final bool aFromTray;
+  final int aTrayIndex;
+  ForceMatchEntry(this.a, this.b, {this.aFromTray = false, this.aTrayIndex = 0});
+}
+
 class ShuffleEntry extends HistoryEntry {
   final List<int> before, after;
 
@@ -219,6 +227,12 @@ class Game {
                   if (matchedWith != null) 'm': matchedWith,
                   if (matchedWith != null) 'mi': matchedAtIndex,
                 },
+              ForceMatchEntry(:final a, :final b, :final aFromTray, :final aTrayIndex) => {
+                  'fa': a,
+                  'fb': b,
+                  if (aFromTray) 'ft': true,
+                  if (aFromTray) 'fi': aTrayIndex,
+                },
               ShuffleEntry(:final after) => {'s': after},
             }
         ],
@@ -251,6 +265,13 @@ class Game {
             map['t'] as int,
             matchedWith: map['m'] as int?,
             matchedAtIndex: map['mi'] as int? ?? 0,
+          ));
+        } else if (map.containsKey('fa')) {
+          g._apply(ForceMatchEntry(
+            map['fa'] as int,
+            map['fb'] as int,
+            aFromTray: map['ft'] as bool? ?? false,
+            aTrayIndex: map['fi'] as int? ?? 0,
           ));
         } else {
           g._apply(ShuffleEntry(List.of(g.board.faces), [for (final f in map['s'] as List) f as int],
@@ -318,7 +339,12 @@ class Game {
   bool get isStuck => trayMode ? isTrayFull : (!board.isCleared && !board.hasMoves);
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
-  int get matchCount => _undo.where((e) => e is MatchEntry || (e is TrayEntry && e.matchedWith != null)).length;
+  int get matchCount => _undo
+      .where((e) =>
+          e is MatchEntry ||
+          e is ForceMatchEntry ||
+          (e is TrayEntry && e.matchedWith != null))
+      .length;
 
   TapResult tap(int slot) {
     if (!board.present[slot]) return Ignored();
@@ -355,13 +381,109 @@ class Game {
     return Selected(slot);
   }
 
-  /// İki açık taşı doğrudan eşleştir (güçler ve sürükle-bırak için).
+  /// İki açık taşı doğrudan eşleştir (sürükle-bırak için).
   bool matchDirect(int a, int b) {
     if (!board.canMatch(a, b)) return false;
     _apply(MatchEntry(a, b));
     _redo.clear();
     selected = null;
     return true;
+  }
+
+  /// Özel güçler (Yıldırım / Ejder Nefesi) için: yuvadaki bir taşla tahtadaki
+  /// eşini ya da tahtadaki herhangi iki eşleşen taşı doğrudan yok eder.
+  bool forceEliminate(int a, int b) {
+    if (a == b) return false;
+    final aTrayIdx = tray.indexOf(a);
+    final bTrayIdx = tray.indexOf(b);
+    if (bTrayIdx >= 0 && aTrayIdx < 0) {
+      return forceEliminate(b, a);
+    }
+    if (aTrayIdx >= 0) {
+      if (!board.present[b] || !TileFace.matches(board.faces[a], board.faces[b])) {
+        return false;
+      }
+      _apply(ForceMatchEntry(a, b, aFromTray: true, aTrayIndex: aTrayIdx));
+      _redo.clear();
+      selected = null;
+      return true;
+    }
+    if (!board.present[a] ||
+        !board.present[b] ||
+        !TileFace.matches(board.faces[a], board.faces[b])) {
+      return false;
+    }
+    _apply(ForceMatchEntry(a, b));
+    _redo.clear();
+    selected = null;
+    return true;
+  }
+
+  /// Özel güçlerin vuracağı en uygun eşleşen çifti bulur (önce yuvayı rahatlatır,
+  /// sonra açık çiftleri, açık çift yoksa en üst katmandaki eşleşen çifti seçer).
+  Move? pickPowerPair() {
+    if (isWon) return null;
+    final present = board.presentSlots();
+    if (trayMode && tray.isNotEmpty) {
+      // 1) Yuvadaki taşın açık (serbest) eşi varsa önce onu vur
+      for (final t in tray) {
+        for (final b in present) {
+          if (board.isFree(b) && TileFace.matches(board.faces[t], board.faces[b])) {
+            return (t, b);
+          }
+        }
+      }
+      // 2) Yuvadaki taşın kapalı eşi varsa en üst katmandakini vur
+      for (final t in tray) {
+        int? bestB;
+        var bestZ = -1;
+        for (final b in present) {
+          if (TileFace.matches(board.faces[t], board.faces[b])) {
+            final z = geo.layout.slots[b].z;
+            if (z > bestZ) {
+              bestZ = z;
+              bestB = b;
+            }
+          }
+        }
+        if (bestB != null) return (t, bestB);
+      }
+    }
+    if (!trayMode) {
+      final h = hint(maxNodes: 30000);
+      if (h != null && board.canMatch(h.$1, h.$2)) return h;
+    }
+    // 3) Tahta üzerinde açık (serbest) çift varsa en çok taş açanı seç
+    final openMoves = board.availableMoves();
+    if (openMoves.isNotEmpty) {
+      var best = openMoves.first;
+      var bestSc = _moveUnlockScore(best.$1, best.$2);
+      for (var i = 1; i < openMoves.length; i++) {
+        final sc = _moveUnlockScore(openMoves[i].$1, openMoves[i].$2);
+        if (sc > bestSc) {
+          bestSc = sc;
+          best = openMoves[i];
+        }
+      }
+      return best;
+    }
+    // 4) Hiç açık çift kalmadıysa bile tahtadaki en yüksek katmanlı eşleşen çifti vur
+    final byGroup = <int, List<int>>{};
+    for (final s in present) {
+      byGroup.putIfAbsent(TileFace.matchGroup(board.faces[s]), () => []).add(s);
+    }
+    Move? fallback;
+    var bestZSum = -1;
+    for (final g in byGroup.values) {
+      if (g.length < 2) continue;
+      g.sort((x, y) => geo.layout.slots[y].z.compareTo(geo.layout.slots[x].z));
+      final zSum = geo.layout.slots[g[0]].z + geo.layout.slots[g[1]].z;
+      if (zSum > bestZSum) {
+        bestZSum = zSum;
+        fallback = (g[0], g[1]);
+      }
+    }
+    return fallback;
   }
 
   void _apply(HistoryEntry e, {List<Move>? shuffleSolution}) {
@@ -385,6 +507,18 @@ class Game {
           tray.add(slot);
           _solution = null;
         }
+      case ForceMatchEntry(:final a, :final b, :final aFromTray, :final aTrayIndex):
+        if (aFromTray) {
+          if (aTrayIndex >= 0 && aTrayIndex < tray.length && tray[aTrayIndex] == a) {
+            tray.removeAt(aTrayIndex);
+          } else {
+            tray.remove(a);
+          }
+          board.removeOne(b);
+        } else {
+          board.remove(a, b);
+        }
+        _solution = _advanceSolution(_solution, a, b);
       case ShuffleEntry(:final after):
         board.faces.setAll(0, after);
         board.ice.clear();
@@ -408,6 +542,13 @@ class Game {
           tray.insert(matchedAtIndex.clamp(0, tray.length), matchedWith);
         } else {
           tray.remove(slot);
+        }
+      case ForceMatchEntry(:final a, :final b, :final aFromTray, :final aTrayIndex):
+        if (aFromTray) {
+          board.restoreOne(b);
+          tray.insert(aTrayIndex.clamp(0, tray.length), a);
+        } else {
+          board.restore(a, b);
         }
       case ShuffleEntry(:final before, :final iceBefore, :final keysBefore, :final locksBefore):
         board.faces.setAll(0, before);

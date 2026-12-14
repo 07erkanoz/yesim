@@ -32,9 +32,9 @@ List<_Choice> _choices() {
     final key = '$shape-$size';
     return _layoutCache[key] ??= generateLayout('serbest_$key', _shapeNames[shape]!,
         GenParams(
-          cols: [5, 6, 8][size],
-          rows: [7, 8, 10][size],
-          layers: [2, 3, 5][size],
+          cols: [5, 6, 7][size],
+          rows: [6, 7, 9][size],
+          layers: [2, 3, 4][size],
           shape: shape,
           shrink: 0.2,
           offsetChance: [0.2, 0.4, 0.6][size],

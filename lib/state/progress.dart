@@ -157,13 +157,13 @@ class Progress extends ChangeNotifier {
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
-    // Kural ve dizilim mimarisi Vita 5-taş yuvalı kademeli yapıya geçti:
-    // eski düz 10x8 kayıtlı yarım oyunları temizle ki yeni katmanlı tahta açılsın.
-    if ((_prefs!.getInt('rules') ?? 1) < 3) {
+    // Kural ve dizilim mimarisi Vita 5-taş yuvalı okunaklı piramit yapıya geçti:
+    // önceki sürümün derin yığınlı kayıtlı yarım oyunlarını temizle ki yeni dengeli tahta açılsın.
+    if ((_prefs!.getInt('rules') ?? 1) < 4) {
       for (final slot in ['adventure', 'free', 'daily']) {
         await _prefs!.remove('save_$slot');
       }
-      await _prefs!.setInt('rules', 3);
+      await _prefs!.setInt('rules', 4);
     }
     final raw = _prefs!.getString('progress');
     if (raw == null) return;

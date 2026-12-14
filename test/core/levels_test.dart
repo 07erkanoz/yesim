@@ -22,6 +22,24 @@ void main() {
       final s = levelSpec(n);
       expect(s.layout.size, greaterThanOrEqualTo(8), reason: 'bölüm $n');
       expect(s.layout.size, lessThanOrEqualTo(144));
+      final geo = Geometry(s.layout);
+      expect(
+        geo.maxZ,
+        lessThanOrEqualTo(s.type == LevelType.boss ? 3 : 2),
+        reason: 'bölüm $n çok fazla katman içeriyor (${geo.maxZ + 1})',
+      );
+      // Ardışık iki katmanda (z ve z+1) aynı (x, y) üzerinde üst üste binip alttaki taşı gizleyen çift olmamalı.
+      for (var i = 0; i < s.layout.slots.length; i++) {
+        final a = s.layout.slots[i];
+        for (var j = i + 1; j < s.layout.slots.length; j++) {
+          final b = s.layout.slots[j];
+          expect(
+            (a.z - b.z).abs() == 1 && a.x == b.x && a.y == b.y,
+            isFalse,
+            reason: 'bölüm $n ardışık katmanda aynı (x,y) taşı içeriyor: $a ve $b',
+          );
+        }
+      }
       final g = Game.newGame(s.layout, s.seed, distinctGroups: s.distinctGroups);
       // Üreticinin çözümüyle sonuna kadar oynanabilmeli.
       while (!g.isWon) {

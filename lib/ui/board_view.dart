@@ -126,11 +126,22 @@ class _BoardViewState extends State<BoardView>
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapUp: (d) => c.tapAt(d.localPosition),
+            onTapUp: (d) {
+              if (c.game.trayMode &&
+                  !c.zoomed &&
+                  !c.active3d &&
+                  vitaTrayRect(cons.biggest).contains(d.localPosition)) {
+                return;
+              }
+              c.tapAt(d.localPosition);
+            },
             onScaleStart: (d) {
               _startZoom = c.userZoom;
               _lastFocal = d.localFocalPoint;
-              if (d.pointerCount == 1 && !c.active3d && !c.zoomed) {
+              if (d.pointerCount == 1 &&
+                  !c.active3d &&
+                  !c.zoomed &&
+                  !(c.game.trayMode && vitaTrayRect(cons.biggest).contains(_downPos ?? d.localFocalPoint))) {
                 c.dragStart(_downPos ?? d.localFocalPoint);
               }
             },
@@ -144,11 +155,15 @@ class _BoardViewState extends State<BoardView>
             onScaleUpdate: (d) {
               final delta = d.localFocalPoint - _lastFocal;
               _lastFocal = d.localFocalPoint;
-              if (d.pointerCount >= 2) {
-                // İki parmak: sıkıştırarak yakınlaş, birlikte kaydırarak gez
+              if (d.pointerCount >= 2 && (!c.game.trayMode || c.zoomed || c.mode3d)) {
+                // İki parmak: 3B görünümde, yakınlaştırılmış modda veya klasik modda yakınlaş/gez.
+                // 2B 5-taş yuvalı modda iki başparmakla hızlı taş seçerken yanlışlıkla yakınlaşıp
+                // üst sıranın ahşap yuvanın altına kaymasını önler.
                 c.dragCancel();
                 c.zoomAt(d.localFocalPoint, _startZoom * d.scale);
                 c.panBy(delta);
+              } else if (d.pointerCount >= 2) {
+                c.dragCancel();
               } else if (c.mode3d) {
                 c.dragCancel();
                 c.orbit(delta);
@@ -218,13 +233,19 @@ class _BoardPainter extends CustomPainter {
     }
     final a = art(c.scale);
     final s = c.scale;
-    canvas.save();
-    canvas.scale(s);
-    canvas.translate(-c.view.left, -c.view.top);
-
     final board = c.board;
     final center = c.view.center;
     final pulse = 0.5 + 0.5 * math.sin(c.time * 5.5);
+
+    canvas.save();
+    if (c.game.trayMode) {
+      final trayBottom = vitaTrayRect(size).bottom;
+      if (trayBottom > 0 && trayBottom < size.height) {
+        canvas.clipRect(Rect.fromLTRB(0, trayBottom + 2, size.width, size.height));
+      }
+    }
+    canvas.scale(s);
+    canvas.translate(-c.view.left, -c.view.top);
 
     // Büyük kombolarda ekran sarsıntısı
     if (c.shakeAmp > 0) {
@@ -440,7 +461,14 @@ class _BoardPainter extends CustomPainter {
       }
       canvas.restore();
     }
+    canvas.restore();
 
+    canvas.save();
+    canvas.scale(s);
+    canvas.translate(-c.view.left, -c.view.top);
+    if (c.shakeAmp > 0) {
+      canvas.translate(math.sin(c.time * 83) * c.shakeAmp, math.cos(c.time * 71) * c.shakeAmp * 0.7);
+    }
     _paintEffects(canvas, a, pulse, flyers: true);
     canvas.restore();
     if (c.game.trayMode) _paintWoodenTray(canvas, size, a, pulse);
@@ -526,6 +554,7 @@ class _BoardPainter extends CustomPainter {
 
     final flyingSlots = {for (final f in c.trayFlyers) f.slot};
     final hp = c.hintPair;
+    final lanternLeft = (c.lanternUntil - c.time).clamp(0.0, 1.0);
     for (var idx = 0; idx < c.game.tray.length; idx++) {
       final slot = c.game.tray[idx];
       if (flyingSlots.contains(slot)) continue;
@@ -538,6 +567,8 @@ class _BoardPainter extends CustomPainter {
         c.shownFaces[slot],
         dst,
         highlight: hp != null && (hp.$1 == slot || hp.$2 == slot),
+        lanternColor: lanternLeft > 0 ? c.trayLantern[slot] : null,
+        lanternAlpha: lanternLeft,
         pulse: pulse,
       );
     }
@@ -558,6 +589,8 @@ class _BoardPainter extends CustomPainter {
     int face,
     Rect top, {
     required bool highlight,
+    Color? lanternColor,
+    double lanternAlpha = 0,
     required double pulse,
   }) {
     final sc = top.width / kW;
@@ -575,6 +608,10 @@ class _BoardPainter extends CustomPainter {
     if (highlight) {
       final rr = RRect.fromRectAndRadius(top, Radius.circular(top.width * 0.108));
       _glow(canvas, rr, const Color(0xFF66DDB1), 0.7 + 0.3 * pulse);
+    } else if (lanternColor != null && lanternAlpha > 0) {
+      final rr = RRect.fromRectAndRadius(top, Radius.circular(top.width * 0.108));
+      canvas.drawRRect(rr, Paint()..color = lanternColor.withValues(alpha: 0.20 * lanternAlpha));
+      _glow(canvas, rr, lanternColor, (0.75 + 0.25 * pulse) * lanternAlpha);
     }
   }
 
@@ -812,7 +849,7 @@ class _BoardPainter extends CustomPainter {
         text: TextSpan(
           text: t.text,
           style: TextStyle(
-            fontSize: 64 * sc,
+            fontSize: 36 * sc,
             fontWeight: FontWeight.w900,
             color: t.color.withValues(alpha: alpha),
             shadows: [

@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'layout.dart';
-import 'rng.dart';
 
 /// Simetrik biçim işlevleri: normalize koordinat (u: -1..1 yatay, v: -1..1
 /// dikey) için hücre biçimin içinde mi? Hepsi |u| kullanır, ayna simetriktir.
@@ -73,12 +72,12 @@ class GenParams {
   });
 }
 
-/// Prosedürel, simetrik, her zaman çift sayılı dizilim üretir.
+/// Prosedürel, simetrik, her zaman çift sayılı, okunaklı piramit dizilim üretir.
 Layout generateLayout(String id, String name, GenParams p) {
-  final rng = Rng(p.seed);
   final f = shapes[p.shape] ?? shapes['kare']!;
   final layers = <List<Slot>>[];
   final cx = p.cols - 1.0, cy = p.rows - 1.0; // yarım birim değil, hücre merkezleri
+  final maxLayers = p.layers.clamp(1, 4);
 
   bool covered(List<Slot> below, double qx, double qy) {
     for (final b in below) {
@@ -96,40 +95,32 @@ Layout generateLayout(String id, String name, GenParams p) {
     return cnt;
   }
 
-  // Katman kaydırma türleri: 0=(0,0), 1=(+1,+1), 2=(+1,0), 3=(0,+1).
-  // Ardışık iki katman asla aynı (dx, dy) hizasında kalmaz; böylece Vita'daki
-  // gibi alttaki taşların yarısı her zaman görünür kalır.
-  var prevMode = 0;
-  for (var z = 0; z < p.layers; z++) {
-    final scale = 1 - z * p.shrink;
-    if (scale <= 0.18) break;
-    int mode;
-    if (z == 0) {
-      mode = 0;
-    } else if (rng.nextDouble() < p.offsetChance) {
-      final choices = [1, 2, 3, 0]..remove(prevMode);
-      mode = z.isOdd ? (choices.contains(1) ? 1 : choices.first) : choices[rng.nextInt(choices.length)];
-    } else {
-      mode = z.isOdd ? 1 : 0;
-      if (mode == prevMode) mode = (mode + 1) % 2;
-    }
-    prevMode = mode;
-    final ox = (mode == 1 || mode == 2) ? 1 : 0;
-    final oy = (mode == 1 || mode == 3) ? 1 : 0;
+  // Gerçek piramit basamağı: çift katmanlar (0, 2) tam ızgarada (0, 0),
+  // tek katmanlar (1, 3) yarım taş çapraz içeride (+1, +1) durur ve her üst katman
+  // dört kenardan da yarım taş içeri çekilir. Böylece üst kısımda yığılma olmaz
+  // ve alttaki taşların yüzü her yönden net okunur.
+  for (var z = 0; z < maxLayers; z++) {
+    final scale = 1 - z * (p.shrink * 0.75);
+    if (scale <= 0.25) break;
+    final odd = z.isOdd;
+    final ox = odd ? 1 : 0;
+    final oy = odd ? 1 : 0;
+    final margin = z ~/ 2;
+    final nc = ox == 1 ? p.cols - 1 : p.cols;
+    final nr = oy == 1 ? p.rows - 1 : p.rows;
+    if (nc - 2 * margin <= 0 || nr - 2 * margin <= 0) break;
     final layer = <Slot>[];
-    final nc = ox == 1 ? math.max(1, p.cols - 1) : p.cols;
-    final nr = oy == 1 ? math.max(1, p.rows - 1) : p.rows;
-    for (var r = 0; r < nr; r++) {
-      for (var c = 0; c < nc; c++) {
+    for (var r = margin; r < nr - margin; r++) {
+      for (var c = margin; c < nc - margin; c++) {
         final x = c * 2 + ox, y = r * 2 + oy;
-        // merkez (yarım birim) → normalize
         final u = ((x / 2) - cx / 2) / (p.cols / 2) / scale;
         final v = ((y / 2) - cy / 2) / (p.rows / 2) / scale;
         if (!f(u, v)) continue;
         if (z > 0) {
           final below = layers[z - 1];
-          // En az yarım taş (2 çeyrek) alttaki katmana basmalı; havada taş kalmaz.
-          if (supportCount(below, x, y) < 2) continue;
+          // En az 3 çeyrek alttaki katmana basmalı; kenardan sarkan ya da alttaki
+          // taşı tamamen kapatan düz yığın oluşmaz.
+          if (supportCount(below, x, y) < 3) continue;
         }
         layer.add(Slot(x, y, z));
       }
@@ -159,7 +150,10 @@ Layout generateLayout(String id, String name, GenParams p) {
       }
       if (pick != null) break;
     }
-    pick ??= all.last;
+    pick ??= all.lastWhere(
+      (s) => !all.any((o) => o.z == s.z + 1 && (o.x - s.x).abs() < 2 && (o.y - s.y).abs() < 2),
+      orElse: () => all.last,
+    );
     all.remove(pick);
   }
   return Layout(id: id, name: name, slots: all);
@@ -331,47 +325,87 @@ const pictogramNames = {
 /// kolay bölümlerde yığınları sınırlar; [cap] verilirse üst katmanlara yarım
 /// kaydırmalı bir "tepe" katmanı eklenir (daha derin görünüm).
 Layout pictogramLayout(String id, String name, List<String> rows, {int maxHeight = 5, bool cap = false, bool stagger = false, int maxTiles = 144}) {
+  final effMax = stagger ? maxHeight.clamp(1, 3) : maxHeight;
   final heights = <(int, int), int>{};
   for (var r = 0; r < rows.length; r++) {
     for (var c = 0; c < rows[r].length; c++) {
       final ch = rows[r][c];
       if (ch == '.' || ch == ' ') continue;
       final h = ch == '#' ? 1 : int.parse(ch);
-      heights[(c, r)] = h.clamp(1, maxHeight);
+      heights[(c, r)] = h.clamp(1, effMax);
     }
   }
   final slots = <Slot>[];
-  // Tek katmanlarda (z=1, 3...) taşları yarım birim (+1, +1) kaydırarak
-  // alttaki taşların yarısının Vita tarzı görünür kalmasını sağla.
-  for (var z = 0; z < maxHeight; z++) {
-    final layer = <Slot>[];
-    final odd = stagger && z.isOdd;
-    heights.forEach((cell, h) {
-      if (h <= z) return;
-      final (c, r) = cell;
-      int x = c * 2, y = r * 2;
-      if (odd) {
-        final hasRight = (heights[(c + 1, r)] ?? 0) >= z;
-        final hasDown = (heights[(c, r + 1)] ?? 0) >= z;
-        if (hasRight) x += 1;
-        if (hasDown) y += 1;
-      }
-      final clash = layer.any((o) => (o.x - x).abs() < 2 && (o.y - y).abs() < 2);
-      if (!clash) layer.add(Slot(x, y, z));
-    });
-    slots.addAll(layer);
-  }
-  if (cap) {
-    // Yarım kaydırmalı tepe: komşu yığınların üstüne köprü taşı.
-    heights.forEach((cell, h) {
-      final (c, r) = cell;
-      final hs = [heights[(c + 1, r)], heights[(c, r + 1)], heights[(c + 1, r + 1)]];
-      if (h >= 2 && hs.every((x) => x == h)) {
-        final x = c * 2 + (h.isOdd ? 1 : 0);
-        final y = r * 2 + (h.isOdd ? 1 : 0);
-        slots.add(Slot(x, y, h));
-      }
-    });
+  if (stagger) {
+    // Vita 2B görünüm: z=0 tam silüet; z=1 yalnızca en az 3 taban taşına basan
+    // iç kavşaklarda (+1, +1) yarım taş içeride; z=2 yalnızca z=1 kavşaklarının
+    // üzerinde (0, 0). Hiçbir taş tam aynı (x, y) üzerinde üst üste binip alttakini gizlemez.
+    final layers = <List<Slot>>[];
+    final base = <Slot>[
+      for (final e in heights.entries) Slot(e.key.$1 * 2, e.key.$2 * 2, 0),
+    ];
+    layers.add(base);
+    if (effMax >= 2) {
+      final z1 = <Slot>[];
+      heights.forEach((cell, h) {
+        if (h < 2) return;
+        final (c, r) = cell;
+        var sup = 0;
+        for (final dc in [0, 1]) {
+          for (final dr in [0, 1]) {
+            if ((heights[(c + dc, r + dr)] ?? 0) >= 1) sup++;
+          }
+        }
+        if (sup < 3) return;
+        final x = c * 2 + 1, y = r * 2 + 1;
+        if (!z1.any((o) => (o.x - x).abs() < 2 && (o.y - y).abs() < 2)) {
+          z1.add(Slot(x, y, 1));
+        }
+      });
+      if (z1.isNotEmpty) layers.add(z1);
+    }
+    if (effMax >= 3 && layers.length >= 2) {
+      final z1 = layers[1];
+      final z2 = <Slot>[];
+      heights.forEach((cell, h) {
+        if (h < 3) return;
+        final (c, r) = cell;
+        final x = c * 2, y = r * 2;
+        final sup = z1.where((o) => (o.x - x).abs() == 1 && (o.y - y).abs() == 1).length;
+        if (sup < 3) return;
+        if (!z2.any((o) => (o.x - x).abs() < 2 && (o.y - y).abs() < 2)) {
+          z2.add(Slot(x, y, 2));
+        }
+      });
+      if (z2.isNotEmpty) layers.add(z2);
+    }
+    for (final l in layers) {
+      slots.addAll(l);
+    }
+  } else {
+    for (var z = 0; z < effMax; z++) {
+      final layer = <Slot>[];
+      heights.forEach((cell, h) {
+        if (h <= z) return;
+        final (c, r) = cell;
+        final x = c * 2, y = r * 2;
+        final clash = layer.any((o) => (o.x - x).abs() < 2 && (o.y - y).abs() < 2);
+        if (!clash) layer.add(Slot(x, y, z));
+      });
+      slots.addAll(layer);
+    }
+    if (cap) {
+      // Yarım kaydırmalı tepe: komşu yığınların üstüne köprü taşı.
+      heights.forEach((cell, h) {
+        final (c, r) = cell;
+        final hs = [heights[(c + 1, r)], heights[(c, r + 1)], heights[(c + 1, r + 1)]];
+        if (h >= 2 && hs.every((x) => x == h)) {
+          final x = c * 2 + (h.isOdd ? 1 : 0);
+          final y = r * 2 + (h.isOdd ? 1 : 0);
+          slots.add(Slot(x, y, h));
+        }
+      });
+    }
   }
   // Tepe taşları birbiriyle çakışmasın (yarım kaydırmalılar komşu olabilir)
   final filtered = <Slot>[];

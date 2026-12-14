@@ -253,9 +253,9 @@ LevelSpec _build(int n) {
       GenParams(
         cols: 4,
         rows: 4 + (n > 1 ? 1 : 0),
-        layers: n == 1 ? 2 : 3,
+        layers: 2,
         shape: n == 3 ? 'elmas' : 'oval',
-        shrink: 0.14,
+        shrink: 0.12,
         offsetChance: 1.0,
         seed: n,
       ),
@@ -272,18 +272,17 @@ LevelSpec _build(int n) {
         'seviye_$n',
         pictogramNames[key] ?? 'Bölüm $n',
         pictograms[key]!,
-        maxHeight: (2 + d * 3.5).round().clamp(2, 5),
-        cap: true,
+        maxHeight: d < 0.25 ? 2 : 3,
+        cap: false,
         stagger: true,
+        maxTiles: 76,
       );
     } else {
-      // Vita tarzı: ekranı yatayda/dikeyde duvardan duvara boğmayan kompakt taban
-      // (4..6 sütun × 5..7 satır), yüksekliği üst üste yarım kaydırmalı katmanlarla kurar.
-      final cols = boss ? 6 : (4 + d * 2.1 + r.nextDouble() * 0.6).floor().clamp(4, 6);
-      final rows = boss ? 7 : (cols + 1 + r.nextInt(2)).clamp(5, 7);
-      final layers = boss
-          ? (5 + d * 2).round().clamp(5, 7)
-          : (3 + d * 3.2 + r.nextDouble() * 0.7).floor().clamp(3, 6);
+      // Vita tarzı: ferah 5..6 sütun × 6..8 satır taban üzerinde en fazla 2..3 katman
+      // (usta/boss bölümlerinde merkezde 4. tepe katmanı) basamaklı piramit.
+      final cols = boss ? 6 : (5 + (d * 1.4 + r.nextDouble() * 0.5).floor()).clamp(5, 6);
+      final rows = boss ? 8 : (cols + 1 + r.nextInt(2)).clamp(6, 8);
+      final layers = boss ? 4 : (d < 0.22 ? 2 : 3);
       lay = generateLayout(
         'seviye_$n',
         'Bölüm $n',
@@ -292,37 +291,40 @@ LevelSpec _build(int n) {
           rows: rows,
           layers: layers,
           shape: pick == 'kare' ? 'oval' : pick,
-          shrink: 0.10 + r.nextDouble() * 0.08,
-          offsetChance: 0.95,
+          shrink: 0.08 + r.nextDouble() * 0.06,
+          offsetChance: 1.0,
           seed: n * 31 + 7,
+          maxTiles: boss ? 80 : 72,
         ),
       );
     }
-    // Zorluğa göre hedef taş sayısı: genişleyerek değil, katman derinliğiyle büyüt.
     final minTiles = boss
-        ? math.max(64, (44 + d * 76).round())
-        : (18 + d * 86).round();
+        ? (50 + d * 18).round()
+        : (22 + d * 38).round();
     if (lay.size < minTiles) {
       final procs = [for (final e in pool) if (!e.startsWith('p:') && e != 'kare') e, 'oval', 'elmas'];
       Layout? best;
-      for (var k = 0; k < procs.length * 3 && (best == null || best.size < minTiles); k++) {
-        final cols = (4 + d * 2.2 + (k ~/ procs.length) * 0.5).round().clamp(4, 6);
+      final maxLay = boss ? 4 : 3;
+      for (var k = 0; k < procs.length * 2 && (best == null || best.size < minTiles); k++) {
+        final cols = boss ? 6 : (5 + ((d + k * 0.15) >= 0.35 ? 1 : 0)).clamp(5, 6);
+        final rows = boss ? 8 : (cols + 1 + (k % 2)).clamp(6, 8);
         final cand = generateLayout(
           'seviye_$n',
           'Bölüm $n',
           GenParams(
             cols: cols,
-            rows: (cols + 1).clamp(5, 7),
-            layers: (3 + d * 3.5).round().clamp(3, 7) + (k ~/ procs.length),
+            rows: rows,
+            layers: maxLay,
             shape: procs[(n + k) % procs.length],
-            shrink: 0.09,
-            offsetChance: 0.95,
+            shrink: 0.07,
+            offsetChance: 1.0,
             seed: n * 31 + k,
+            maxTiles: boss ? 80 : 72,
           ),
         );
         if (best == null || cand.size > best.size) best = cand;
       }
-      lay = best!;
+      if (best != null && best.size > lay.size) lay = best;
     }
   }
   final groups = (3 + (n * 0.6).floor() + (d * 20).floor() + (boss ? 6 : 0)).clamp(3, 40);

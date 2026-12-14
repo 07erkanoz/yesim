@@ -322,4 +322,41 @@ void main() {
     expect(g.rewindToSolvable(), greaterThan(0));
     expect(g.isTrayFull, isFalse);
   });
+
+  test('özel güç çift seçimi ve forceEliminate: yuvadaki taşların kapalı eşlerini de yok eder ve geri alır', () {
+    final g = Game.newGame(turtle, 14, trayMode: true);
+    // Tahtada tüm eşleri kapalı olan açık bir taş bulup yuvaya koy (yoksa herhangi açık taş).
+    int? chosen;
+    for (final s in g.board.freeSlots()) {
+      final mates = g.board.presentSlots().where(
+            (b) => b != s && TileFace.matches(g.board.faces[s], g.board.faces[b]),
+          );
+      if (mates.isNotEmpty && mates.every((b) => !g.board.isFree(b))) {
+        chosen = s;
+        break;
+      }
+    }
+    chosen ??= g.board.freeSlots().first;
+    expect(g.tap(chosen), isA<PlacedInTray>());
+    expect(g.tray, [chosen]);
+
+    final pair = g.pickPowerPair();
+    expect(pair, isNotNull);
+    expect(pair!.$1, chosen);
+    final beforeActive = g.activeTiles;
+    expect(g.forceEliminate(pair.$1, pair.$2), isTrue);
+    expect(g.tray, isEmpty);
+    expect(g.activeTiles, beforeActive - 2);
+
+    // JSON kayıt/yükleme ve geri alma/ileri alma doğrulanır.
+    final restored = Game.fromJson(jsonDecode(jsonEncode(g.toJson())) as Map<String, dynamic>);
+    expect(restored.activeTiles, g.activeTiles);
+    expect(restored.tray, isEmpty);
+    expect(restored.undo(), isA<ForceMatchEntry>());
+    expect(restored.tray, [chosen]);
+    expect(restored.activeTiles, beforeActive);
+    expect(restored.redo(), isA<ForceMatchEntry>());
+    expect(restored.tray, isEmpty);
+    expect(restored.activeTiles, beforeActive - 2);
+  });
 }

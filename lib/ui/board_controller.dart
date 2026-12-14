@@ -12,8 +12,8 @@ import '../core/layout.dart';
 import '../core/tile.dart';
 import 'board_3d.dart' show hitTest3d;
 
-/// Tahta uzayı ölçüleri (taş genişliği 100 birim; belirgin 3B sağ pah ve alt taban).
-const double kW = 100, kH = 130, kDx = 6, kDy = 16, kD = kDy;
+/// Tahta uzayı ölçüleri (taş genişliği 100 birim; net 3B sağ pah ve yeşil alt taban).
+const double kW = 100, kH = 130, kDx = 5, kDy = 11, kD = kDy;
 
 double boardFitPadding(Size size, {bool large = false}) =>
     math.max(16.0, size.shortestSide * (large ? .068 : .085));
@@ -47,10 +47,10 @@ Rect vitaTraySlotRect(Size size, int index) {
 Rect boardSafeArea(Size size, {required bool trayMode, required bool large}) {
   if (size.isEmpty) return Rect.zero;
   final side = boardFitPadding(size, large: large);
-  final top = trayMode ? (vitaTrayRect(size).bottom + math.max(12.0, size.height * 0.025)) : side;
+  final top = trayMode ? (vitaTrayRect(size).bottom + math.max(16.0, size.height * 0.03)) : side;
   final bottom = math.max(14.0, size.height * 0.04);
   if (viewHeightTooSmall(size, top, bottom)) {
-    return Rect.fromLTRB(8, trayMode ? vitaTrayRect(size).bottom + 4 : 6, size.width - 8, size.height - 6);
+    return Rect.fromLTRB(8, trayMode ? vitaTrayRect(size).bottom + 6 : 6, size.width - 8, size.height - 6);
   }
   return Rect.fromLTRB(side, top, size.width - side, size.height - bottom);
 }
@@ -231,15 +231,17 @@ class BoardController extends ChangeNotifier {
 
   static const double popDur = 0.38;
 
-  /// Kombo penceresi (Kombo Ustası yeteneğiyle uzar).
+  /// Kombo penceresi (Kombo Ustası yeteneğiyle veya Kum Saati donmasıyla uzar).
   double comboWindow = 3.2;
+  double get effectiveComboWindow => timeFrozen ? math.max(comboWindow, 12.0) : comboWindow;
 
   /// Super Combo zaman çubuğu için kalan oran (0..1).
   double get comboRemaining {
     if (combo < 2 || _won || _lastMatchTime < 0) return 0;
     final dt = time - _lastMatchTime;
-    if (dt < 0 || dt >= comboWindow) return 0;
-    return (1.0 - dt / comboWindow).clamp(0.0, 1.0);
+    final win = effectiveComboWindow;
+    if (dt < 0 || dt >= win) return 0;
+    return (1.0 - dt / win).clamp(0.0, 1.0);
   }
 
   /// Otomatik Bitir düğmesi gösterilebilir mi.
@@ -265,6 +267,7 @@ class BoardController extends ChangeNotifier {
 
   /// Fener: eşleşebilen çiftlere atanan renkler ve bitiş zamanı.
   final Map<int, Color> lantern = {};
+  final Map<int, Color> trayLantern = {};
   double lanternUntil = -1;
 
   final List<Bolt> bolts = [];
@@ -393,6 +396,12 @@ class BoardController extends ChangeNotifier {
     sparks.clear();
     shells.clear();
     flashes.clear();
+    bolts.clear();
+    lantern.clear();
+    trayLantern.clear();
+    lanternUntil = -1;
+    freezeUntil = -1;
+    _dragonQueue.clear();
     hintsUsed = undosUsed = shufflesUsed = 0;
     elapsed = 0;
     combo = 0;
@@ -489,6 +498,10 @@ class BoardController extends ChangeNotifier {
   void setViewSize(Size s) {
     if (s == viewSize) return;
     viewSize = s;
+    if (!zoomed) {
+      userZoom = 1;
+      userPan = Offset.zero;
+    }
     final t = _fitCamera(_boundsOf(board.presentSlots()));
     camera = t;
     _camTo = t;
@@ -822,6 +835,7 @@ class BoardController extends ChangeNotifier {
   }
 
   void _onPlacedInTray(int slot, {required bool full}) {
+    lantern.remove(slot);
     final idx = game.tray.indexOf(slot);
     if (!viewSize.isEmpty && idx >= 0) {
       final r = slotRect(slot);
@@ -873,12 +887,16 @@ class BoardController extends ChangeNotifier {
   Set<int> _freeBefore = {};
 
   void _onMatch(int a, int b, {int? fromTraySlot}) {
-    combo = (time - _lastMatchTime < comboWindow) ? combo + 1 : 1;
+    combo = (time - _lastMatchTime < effectiveComboWindow) ? combo + 1 : 1;
     _lastMatchTime = time;
     lastActionTime = time;
     final gained = 100 * math.min<int>(combo, 10);
     score += gained;
     _scoreStack.add(gained);
+    lantern.remove(a);
+    lantern.remove(b);
+    trayLantern.remove(a);
+    trayLantern.remove(b);
     trayFlyers.removeWhere((f) => f.slot == a || f.slot == b);
     traySlotX.remove(a);
     traySlotX.remove(b);
@@ -1027,6 +1045,31 @@ class BoardController extends ChangeNotifier {
           ..appear = 1
           ..hidden = true;
         flyers.add(Flyer(slot, shownFaces[slot], targetRect.topLeft, fromTray.center, 1, returning: true));
+      case ForceMatchEntry(:final a, :final b, :final aFromTray, :final aTrayIndex):
+        if (_scoreStack.isNotEmpty) {
+          score = math.max<int>(0, score - _scoreStack.removeLast());
+        }
+        flyers.removeWhere((f) => f.slot == a || f.slot == b);
+        shownFaces[a] = board.faces[a];
+        shownFaces[b] = board.faces[b];
+        if (aFromTray) {
+          final rb = slotRect(b);
+          final fromTray = _boardRectOfTrayIdx(aTrayIndex);
+          vis[b]
+            ..appear = 1
+            ..hidden = true;
+          flyers.add(Flyer(b, shownFaces[b], rb.topLeft, fromTray.center, 1, returning: true));
+        } else {
+          final ra = slotRect(a), rb = slotRect(b);
+          final meet = Offset.lerp(ra.center, rb.center, 0.5)! + const Offset(0, -kH * 0.25);
+          final aLeft = ra.center.dx <= rb.center.dx;
+          for (final (i, r, side) in [(a, ra, aLeft ? -1 : 1), (b, rb, aLeft ? 1 : -1)]) {
+            vis[i]
+              ..appear = 1
+              ..hidden = true;
+            flyers.add(Flyer(i, shownFaces[i], r.topLeft, meet, side, returning: true));
+          }
+        }
       case ShuffleEntry():
         _startShuffleAnim();
     }
@@ -1054,6 +1097,8 @@ class BoardController extends ChangeNotifier {
         } else {
           _onPlacedInTray(slot, full: game.isTrayFull);
         }
+      case ForceMatchEntry(:final a, :final b, :final aFromTray, :final aTrayIndex):
+        _onMatch(a, b, fromTraySlot: aFromTray ? aTrayIndex : null);
       case ShuffleEntry():
         _startShuffleAnim();
     }
@@ -1133,52 +1178,29 @@ class BoardController extends ChangeNotifier {
 
   // ---- Güçler --------------------------------------------------------------
 
-  /// Bir çifti oyuncu yapmış gibi eşleştir (efektlerle).
-  void _forceMatch(int a, int b) {
+  /// Bir çifti doğrudan yok eder (kapalı veya yuvadaki taşlar dahil, efektlerle).
+  bool _forceMatch(int a, int b) {
     _freeBefore = board.freeSlots().toSet();
     game.selected = null;
-    if (game.trayMode) {
-      final trayIdx = game.tray.indexOf(a);
-      if (trayIdx >= 0 && board.present[b]) {
-        final r = game.tap(b);
-        if (r is Matched) _onMatch(r.a, r.b, fromTraySlot: trayIdx);
-        _updateLiftTargets();
-        return;
-      }
-      if (board.present[a] && board.present[b] && game.matchDirect(a, b)) {
-        _onMatch(a, b);
-        _updateLiftTargets();
-        return;
-      }
+    final aTray = game.tray.indexOf(a);
+    final bTray = game.tray.indexOf(b);
+    final first = (bTray >= 0 && aTray < 0) ? b : a;
+    final second = (bTray >= 0 && aTray < 0) ? a : b;
+    final trayIdx = game.tray.indexOf(first);
+    if (!game.forceEliminate(first, second)) {
+      _updateLiftTargets();
+      return false;
     }
-    game.tap(a);
-    final r = game.tap(b);
-    if (r is Matched) _onMatch(a, b);
+    _onMatch(first, second, fromTraySlot: trayIdx >= 0 ? trayIdx : null);
     _updateLiftTargets();
+    return true;
   }
 
-  /// Yıldırım: açık ya da yuvadaki bir çifti şimşekle doğrudan yok eder.
+  /// Yıldırım: yuvadaki veya tahtadaki eşleşen bir çifti şimşekle doğrudan yok eder.
   bool powerLightning() {
-    if (_won || shuffleT >= 0) return false;
-    (int, int)? m;
-    if (game.trayMode) {
-      // Önce yuvadaki bir taşın tahtadaki herhangi bir eşini bul; yoksa tahtadan açık bir çift seç.
-      final present = board.presentSlots();
-      for (final t in game.tray) {
-        final mate = present
-            .where((b) => TileFace.matches(board.faces[b], board.faces[t]))
-            .firstOrNull;
-        if (mate != null) {
-          m = (t, mate);
-          break;
-        }
-      }
-      m ??= board.availableMoves().firstOrNull;
-    } else {
-      m = game.hint(maxNodes: 30000);
-    }
-    if (m == null) return false;
-    final pair = m;
+    if (_won || shuffleT >= 0 || autoCompleting) return false;
+    final pair = game.pickPowerPair();
+    if (pair == null) return false;
     _clearHint();
     for (final i in [pair.$1, pair.$2]) {
       final trayIdx = game.tray.indexOf(i);
@@ -1198,25 +1220,59 @@ class BoardController extends ChangeNotifier {
     HapticFeedback.heavyImpact();
     Sfx.instance.blocked();
     Future<void>.delayed(const Duration(milliseconds: 170), () {
-      if ((board.present[pair.$1] || game.tray.contains(pair.$1)) && board.present[pair.$2]) {
-        _forceMatch(pair.$1, pair.$2);
-      }
+      if (_won) return;
+      final ok1 = board.present[pair.$1] || game.tray.contains(pair.$1);
+      final ok2 = board.present[pair.$2] || game.tray.contains(pair.$2);
+      if (ok1 && ok2 && _forceMatch(pair.$1, pair.$2)) return;
+      final alt = game.pickPowerPair();
+      if (alt != null) _forceMatch(alt.$1, alt.$2);
     });
     _kick();
     return true;
   }
 
-  /// Fener: o an eşleşebilen her çift kendi renginde parlar.
+  /// Fener: yuvadaki ve tahtadaki eşleşebilen her çift kendi renginde parlar.
   bool powerLantern() {
-    final moves = board.availableMoves();
-    if (moves.isEmpty) return false;
+    if (_won || shuffleT >= 0 || autoCompleting) return false;
     const colors = [
       Color(0xFFFF6B6B), Color(0xFFFFD93D), Color(0xFF6BCB77), Color(0xFF4D96FF),
       Color(0xFFC77DFF), Color(0xFFFF9F45), Color(0xFF2EC4B6), Color(0xFFF15BB5),
     ];
     lantern.clear();
+    trayLantern.clear();
     var k = 0;
-    for (final (a, b) in moves) {
+    final free = board.freeSlots();
+    if (game.trayMode && game.tray.isNotEmpty) {
+      final present = board.presentSlots();
+      for (final t in game.tray) {
+        int? mate;
+        for (final b in free) {
+          if (!lantern.containsKey(b) && TileFace.matches(board.faces[t], board.faces[b])) {
+            mate = b;
+            break;
+          }
+        }
+        if (mate == null) {
+          var bestZ = -1;
+          for (final b in present) {
+            if (!lantern.containsKey(b) && TileFace.matches(board.faces[t], board.faces[b])) {
+              final z = geo.layout.slots[b].z;
+              if (z > bestZ) {
+                bestZ = z;
+                mate = b;
+              }
+            }
+          }
+        }
+        if (mate != null) {
+          final col = colors[k++ % colors.length];
+          trayLantern[t] = col;
+          lantern[mate] = col;
+          vis[mate].pop = popDur + k * 0.04;
+        }
+      }
+    }
+    for (final (a, b) in board.availableMoves()) {
       if (lantern.containsKey(a) || lantern.containsKey(b)) continue;
       final col = colors[k++ % colors.length];
       lantern[a] = col;
@@ -1224,14 +1280,34 @@ class BoardController extends ChangeNotifier {
       vis[a].pop = popDur + k * 0.04;
       vis[b].pop = popDur + k * 0.04;
     }
+    if (k == 0) {
+      final byGroup = <int, List<int>>{};
+      for (final s in board.presentSlots()) {
+        byGroup.putIfAbsent(TileFace.matchGroup(board.faces[s]), () => []).add(s);
+      }
+      for (final g in byGroup.values) {
+        if (g.length < 2) continue;
+        g.sort((x, y) => geo.layout.slots[y].z.compareTo(geo.layout.slots[x].z));
+        final a = g[0], b = g[1];
+        if (lantern.containsKey(a) || lantern.containsKey(b)) continue;
+        final col = colors[k++ % colors.length];
+        lantern[a] = col;
+        lantern[b] = col;
+        vis[a].pop = popDur + k * 0.04;
+        vis[b].pop = popDur + k * 0.04;
+        if (k >= 6) break;
+      }
+    }
+    if (k == 0) return false;
     lanternUntil = time + 8;
     Sfx.instance.hint();
     _kick();
     return true;
   }
 
-  /// Kum Saati: süre 30 sn durur.
+  /// Kum Saati: süre 30 sn durur ve kombo süresi genişler.
   bool powerHourglass() {
+    if (_won) return false;
     freezeUntil = math.max(time, freezeUntil) + 30;
     final c = camera.center;
     for (var k = 0; k < 40; k++) {
@@ -1240,26 +1316,23 @@ class BoardController extends ChangeNotifier {
           5 + _rnd.nextDouble() * 5, const Color(0xFF8FE3FF), 1, spin: 4));
     }
     rings.add(Ring(c, const Color(0xFF8FE3FF)));
+    texts.add(FloatText(c, '30 sn Süre Dondu!', const Color(0xFF91DAF7)));
     Sfx.instance.hint();
     _kick();
     return true;
   }
 
-  /// Ejder Nefesi: çözüm yolundaki 3 çift ateş dalgasıyla sırayla yanar.
+  /// Ejder Nefesi: yuvadaki ve tahtadaki 3 eşleşen çifti ateş dalgasıyla sırayla yakar.
   bool powerDragon() {
-    if (_won || shuffleT >= 0) return false;
-    // Çözümü kopya tahtada ilerletip sıradaki 3 hamleyi al.
-    final first = game.hint(maxNodes: 30000);
-    if (first == null) return false;
+    if (_won || shuffleT >= 0 || autoCompleting) return false;
     final sim = Game.fromBoard(game, board.copy());
     final moves = <(int, int)>[];
     for (var k = 0; k < 3; k++) {
-      final m = sim.hint(maxNodes: 30000);
-      if (m == null) break;
+      final m = sim.pickPowerPair();
+      if (m == null || !sim.forceEliminate(m.$1, m.$2)) break;
       moves.add(m);
-      sim.tap(m.$1);
-      sim.tap(m.$2);
     }
+    if (moves.isEmpty) return false;
     _clearHint();
     // Soldan sağa süpüren ateş dalgası
     final c = camera;
@@ -1272,7 +1345,7 @@ class BoardController extends ChangeNotifier {
     shakeAmp = 14;
     HapticFeedback.heavyImpact();
     for (var k = 0; k < moves.length; k++) {
-      _dragonQueue.add((time + 0.35 + k * 0.32, moves[k].$1, moves[k].$2));
+      _dragonQueue.add((time + 0.30 + k * 0.28, moves[k].$1, moves[k].$2));
     }
     Sfx.instance.shuffle();
     _kick();
@@ -1383,11 +1456,24 @@ class BoardController extends ChangeNotifier {
     bolts.removeWhere((b) => b.t >= 1);
     while (_dragonQueue.isNotEmpty && time >= _dragonQueue.first.$1) {
       final (_, a, b) = _dragonQueue.removeAt(0);
-      if (board.present[a] && board.present[b]) {
-        _fireBurst(slotRect(a).center);
-        _fireBurst(slotRect(b).center);
-        _forceMatch(a, b);
+      if (_won) {
+        _dragonQueue.clear();
+        break;
       }
+      var pa = a, pb = b;
+      final okA = board.present[pa] || game.tray.contains(pa);
+      final okB = board.present[pb] || game.tray.contains(pb);
+      if (!okA || !okB) {
+        final alt = game.pickPowerPair();
+        if (alt == null) continue;
+        pa = alt.$1;
+        pb = alt.$2;
+      }
+      final ta = game.tray.indexOf(pa);
+      final tb = game.tray.indexOf(pb);
+      _fireBurst(ta >= 0 ? _boardRectOfTrayIdx(ta).center : slotRect(pa).center);
+      _fireBurst(tb >= 0 ? _boardRectOfTrayIdx(tb).center : slotRect(pb).center);
+      _forceMatch(pa, pb);
     }
     while (_autoQueue.isNotEmpty && time >= _autoQueue.first.$1) {
       final (_, a, b) = _autoQueue.removeAt(0);
@@ -1411,7 +1497,10 @@ class BoardController extends ChangeNotifier {
         traySlotX[t] = cur + (target - cur) * kSlide;
       }
     }
-    if (lantern.isNotEmpty && time >= lanternUntil) lantern.clear();
+    if ((lantern.isNotEmpty || trayLantern.isNotEmpty) && time >= lanternUntil) {
+      lantern.clear();
+      trayLantern.clear();
+    }
     // Yakınlaştırmayı sıfırlama ve 3B açı geçişi
     if (_resetting) {
       final k = 1 - math.exp(-dt * 10);

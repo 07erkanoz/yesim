@@ -542,6 +542,8 @@ class _GameScreenState extends State<GameScreen> {
       _ => false,
     };
     if (ok) {
+      if (_showIntro) _showIntro = false;
+      if (_showStuck && !c.game.isStuck) _showStuck = false;
       _powersThisGame++;
       prog.update((p) {
         p.powerCounts[d.id] = p.power(d.id) - 1;
@@ -1032,102 +1034,9 @@ class _GameScreenState extends State<GameScreen> {
                       }
                     });
                   }
-                  final comboRatio = (!zen && !prog.simpleMode) ? c.comboRemaining : 0.0;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (comboRatio > 0 && c.combo >= 2)
-                        Align(
-                          alignment: Alignment.topCenter,
-                          child: IgnorePointer(
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Container(
-                                width: 210,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xD90B241C),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: c.combo >= 5
-                                        ? const Color(0xFFFFD54F)
-                                        : const Color(0x8866DDB1),
-                                    width: 1.4,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Colors.black38,
-                                      blurRadius: 10,
-                                      offset: Offset(0, 3),
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.auto_awesome_rounded,
-                                              size: 14,
-                                              color: c.combo >= 5
-                                                  ? const Color(0xFFFFD54F)
-                                                  : const Color(0xFF9BF0D4),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              c.combo >= 5
-                                                  ? 'SÜPER KOMBO x${c.combo}'
-                                                  : 'KOMBO x${c.combo}',
-                                              style: TextStyle(
-                                                color: c.combo >= 5
-                                                    ? const Color(0xFFFFD54F)
-                                                    : jadeIvory,
-                                                fontSize: 11.5,
-                                                fontWeight: FontWeight.w900,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        Text(
-                                          '${c.score}',
-                                          style: const TextStyle(
-                                            color: jadeGold,
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w800,
-                                            fontFeatures: [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 3),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(3),
-                                      child: LinearProgressIndicator(
-                                        value: comboRatio,
-                                        minHeight: 3.5,
-                                        backgroundColor: Colors.white12,
-                                        color: c.combo >= 5
-                                            ? const Color(0xFFFFD54F)
-                                            : const Color(0xFF66DDB1),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
                       if (canAuto && !prog.autoCompleteAuto)
                         Align(
                           alignment: Alignment.bottomCenter,
@@ -1207,138 +1116,184 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _topBar(double width) {
     final c = _c;
-    final remaining = c?.game.activeTiles ?? cfg.layout.size;
-    final total = c?.board.size ?? cfg.layout.size;
-    final pairs = c == null ? 0 : c.board.availableMoves().length;
-    final wide = width >= 620;
-    final showSubtitle = cfg.subtitle.isNotEmpty;
-    final title = Text(
-      cfg.title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: jadeIvory,
-        fontFamily: 'Fraunces',
-        fontSize: wide ? 19 : 16,
-        fontWeight: FontWeight.w800,
-        height: 1.05,
-      ),
-    );
-    final subtitle = Text(
-      cfg.subtitle,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: jadeGold,
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-      ),
-    );
-    final timed = _limit;
-    final elapsed = c?.elapsed ?? 0;
-    final time = timed == null ? elapsed : (timed - elapsed).clamp(0.0, 9999.0);
-    final timeColor = c != null && c.timeFrozen
-        ? const Color(0xFF91DAF7)
-        : timed != null && time < 15
-        ? const Color(0xFFFFADA1)
-        : jadeIvory;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1100),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Geri dön',
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    icon: const Icon(
-                      Icons.arrow_back_rounded,
-                      color: jadeIvory,
-                      size: 21,
+    Widget buildContent() {
+      final remaining = c?.game.activeTiles ?? cfg.layout.size;
+      final total = c?.board.size ?? cfg.layout.size;
+      final pairs = c == null ? 0 : c.board.availableMoves().length;
+      final wide = width >= 620;
+      final showSubtitle = cfg.subtitle.isNotEmpty;
+      final comboRatio = (!zen && !prog.simpleMode && c != null && c.combo >= 2)
+          ? c.comboRemaining
+          : 0.0;
+      final comboActive = comboRatio > 0 && c != null;
+      final title = Text(
+        cfg.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: jadeIvory,
+          fontFamily: 'Fraunces',
+          fontSize: wide ? 19 : 16,
+          fontWeight: FontWeight.w800,
+          height: 1.05,
+        ),
+      );
+      final subtitle = Text(
+        cfg.subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: jadeGold,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+      final timed = _limit;
+      final elapsed = c?.elapsed ?? 0;
+      final time = timed == null ? elapsed : (timed - elapsed).clamp(0.0, 9999.0);
+      final timeColor = c != null && c.timeFrozen
+          ? const Color(0xFF91DAF7)
+          : timed != null && time < 15
+          ? const Color(0xFFFFADA1)
+          : jadeIvory;
+      final scoreValue = comboActive
+          ? (width >= 520
+                ? 'KOMBO x${c.combo} · ${c.score}'
+                : 'x${c.combo} · ${c.score}')
+          : '${c?.score ?? 0}';
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Geri dön',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: jadeIvory,
+                        size: 21,
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: wide
-                        ? Row(
-                            children: [
-                              Flexible(child: title),
-                              if (showSubtitle) ...[
-                                const SizedBox(width: 12),
-                                Flexible(child: subtitle),
+                    Expanded(
+                      child: wide
+                          ? Row(
+                              children: [
+                                Flexible(child: title),
+                                if (showSubtitle) ...[
+                                  const SizedBox(width: 12),
+                                  Flexible(child: subtitle),
+                                ],
                               ],
-                            ],
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [title, if (showSubtitle) subtitle],
-                          ),
-                  ),
-                  if (!zen) ...[
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [title, if (showSubtitle) subtitle],
+                            ),
+                    ),
+                    if (!zen) ...[
+                      _chip(
+                        comboActive
+                            ? Icons.auto_awesome_rounded
+                            : Icons.workspace_premium_rounded,
+                        scoreValue,
+                        label: comboActive ? 'Aktif kombo ve puan' : 'Puan',
+                        color: comboActive
+                            ? (c.combo >= 5
+                                  ? const Color(0xFFFFD54F)
+                                  : const Color(0xFF9BF0D4))
+                            : const Color(0xFFFFE09E),
+                        borderColor: comboActive
+                            ? (c.combo >= 5
+                                  ? const Color(0xFFFFD54F)
+                                  : const Color(0xFF66DDB1))
+                            : null,
+                      ),
+                      const SizedBox(width: 5),
+                    ],
                     _chip(
-                      Icons.workspace_premium_rounded,
-                      '${c?.score ?? 0}',
-                      label: 'Puan',
-                      color: const Color(0xFFFFE09E),
+                      Icons.apps_rounded,
+                      '$remaining',
+                      label: 'Kalan taş',
                     ),
                     const SizedBox(width: 5),
+                    if (!prog.simpleMode && width >= 420) ...[
+                      _chip(
+                        Icons.link_rounded,
+                        '$pairs',
+                        label: 'Açık çift',
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    if (zen)
+                      _chip(
+                        Icons.spa_rounded,
+                        '${prog.zenBoards}',
+                        label: 'Tamamlanan tahtalar',
+                      )
+                    else
+                      _chip(
+                        timed != null || (c?.timeFrozen ?? false)
+                            ? Icons.hourglass_top_rounded
+                            : Icons.timer_outlined,
+                        _fmt(time),
+                        label: timed == null ? 'Geçen süre' : 'Kalan süre',
+                        color: timeColor,
+                      ),
+                    _viewMenu(c),
                   ],
-                  _chip(
-                    Icons.apps_rounded,
-                    '$remaining',
-                    label: 'Kalan taş',
-                  ),
-                  const SizedBox(width: 5),
-                  if (!prog.simpleMode && width >= 420) ...[
-                    _chip(
-                      Icons.link_rounded,
-                      '$pairs',
-                      label: 'Açık çift',
-                    ),
-                    const SizedBox(width: 5),
-                  ],
-                  if (zen)
-                    _chip(
-                      Icons.spa_rounded,
-                      '${prog.zenBoards}',
-                      label: 'Tamamlanan tahtalar',
-                    )
-                  else
-                    _chip(
-                      timed != null || (c?.timeFrozen ?? false)
-                          ? Icons.hourglass_top_rounded
-                          : Icons.timer_outlined,
-                      _fmt(time),
-                      label: timed == null ? 'Geçen süre' : 'Kalan süre',
-                      color: timeColor,
-                    ),
-                  _viewMenu(c),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 9),
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(end: total == 0 ? 0.0 : 1 - remaining / total),
-                  duration: const Duration(milliseconds: 320),
-                  builder: (_, value, _) => ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: LinearProgressIndicator(
-                      value: value.clamp(0.0, 1.0),
-                      minHeight: 2,
-                      backgroundColor: Colors.white12,
-                      color: Color.lerp(Color(cfg.accent), jadeGold, .35),
-                    ),
-                  ),
                 ),
-              ),
-            ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  child: comboActive
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(2),
+                          child: LinearProgressIndicator(
+                            value: comboRatio.clamp(0.0, 1.0),
+                            minHeight: 2,
+                            backgroundColor: Colors.white12,
+                            color: c.combo >= 5
+                                ? const Color(0xFFFFD54F)
+                                : const Color(0xFF66DDB1),
+                          ),
+                        )
+                      : TweenAnimationBuilder<double>(
+                          tween: Tween(
+                            end: total == 0 ? 0.0 : 1 - remaining / total,
+                          ),
+                          duration: const Duration(milliseconds: 320),
+                          builder: (_, value, _) => ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: value.clamp(0.0, 1.0),
+                              minHeight: 2,
+                              backgroundColor: Colors.white12,
+                              color: Color.lerp(
+                                Color(cfg.accent),
+                                jadeGold,
+                                .35,
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+      );
+    }
+
+    if (c == null) return buildContent();
+    return ListenableBuilder(
+      listenable: c,
+      builder: (_, _) => buildContent(),
     );
   }
 
@@ -1347,6 +1302,7 @@ class _GameScreenState extends State<GameScreen> {
     String value, {
     required String label,
     Color color = jadeIvory,
+    Color? borderColor,
   }) {
     return Tooltip(
       message: label,
@@ -1354,7 +1310,10 @@ class _GameScreenState extends State<GameScreen> {
         decoration: BoxDecoration(
           color: const Color(0xCC43200F),
           borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: const Color(0x88A96B36)),
+          border: Border.all(
+            color: borderColor ?? const Color(0x88A96B36),
+            width: borderColor != null ? 1.3 : 1.0,
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
@@ -1644,14 +1603,18 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  /// Bölüm başında hedefleri gösteren kart; kendiliğinden kaybolur.
+  /// Bölüm başında hedefleri gösteren kart; kendiliğinden kaybolur ve ilk dokunuşu yutmaz.
   Widget _introCard() {
     final par = _par;
     final mm = '${par ~/ 60}:${(par % 60).toString().padLeft(2, '0')}';
     return Positioned.fill(
-      child: GestureDetector(
-        onTap: () => setState(() => _showIntro = false),
-        child: TweenAnimationBuilder<double>(
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) {
+          if (_showIntro) setState(() => _showIntro = false);
+        },
+        child: IgnorePointer(
+          child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
           duration: Duration(
             milliseconds: cfg.levelType == LevelType.normal ? 2600 : 3800,
@@ -1810,6 +1773,7 @@ class _GameScreenState extends State<GameScreen> {
             );
           },
         ),
+      ),
       ),
     );
   }
