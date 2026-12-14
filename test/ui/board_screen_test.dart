@@ -214,6 +214,7 @@ void main() {
 
     final progress = Progress.instance
       ..completed = 20
+      ..powersUsed = 0
       ..view3d = false
       ..classicSolitaire = false
       ..noSave = true
@@ -259,14 +260,14 @@ void main() {
     // 1) Fener: yuvadaki taşlar ve tahtadaki eşleri aydınlanır.
     await tester.tap(find.text('Fener'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(progress.power('lantern'), 1);
+    expect(progress.powersUsed, 1);
     expect(c.lantern.isNotEmpty, isTrue);
     expect(c.trayLantern.isNotEmpty, isTrue);
 
     // 2) Kum Saati: süre donar ve kombo penceresi genişler.
     await tester.tap(find.text('Kum Saati'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(progress.power('hourglass'), 1);
+    expect(progress.powersUsed, 2);
     expect(c.timeFrozen, isTrue);
     expect(c.effectiveComboWindow, greaterThanOrEqualTo(12.0));
 
@@ -276,7 +277,7 @@ void main() {
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(progress.power('lightning'), 1);
+    expect(progress.powersUsed, 3);
     expect(c.game.activeTiles, beforeLightning - 2);
     expect(c.game.tray.length, 1);
 
@@ -286,7 +287,7 @@ void main() {
     for (var i = 0; i < 30; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(progress.power('dragon'), 1);
+    expect(progress.powersUsed, 4);
     expect(c.game.activeTiles, beforeDragon - 6);
     expect(c.game.tray, isEmpty);
     expect(c.combo, greaterThanOrEqualTo(2));
