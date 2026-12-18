@@ -45,6 +45,9 @@ class ChapterScenery extends StatelessWidget {
 
   static String artwork(int chapter) => 'assets/scenes/chapter-$chapter.webp';
 
+  /// Masaüstü için 16:9 yüksek çözünürlüklü sahne.
+  static String artworkHd(int chapter) => 'assets/scenes/hd/chapter-$chapter.webp';
+
   @override
   Widget build(BuildContext context) {
     final light = switch (stage) {
@@ -66,24 +69,33 @@ class ChapterScenery extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           ColoredBox(color: baseDark),
-          // Sahne resimleri 440 px: geniş pencerede (masaüstü, tablet) gerilince
-          // pikselleşmesin diye hafif alan derinliği bulanıklığı; taşlar net kalır.
+          // Geniş pencerede (masaüstü, tablet) yüksek çözünürlüklü sahne
+          // (assets/scenes/hd); yoksa 440 px sürüm hafif alan derinliği
+          // bulanıklığıyla gösterilir ki gerilince pikselleşmesin.
           LayoutBuilder(builder: (context, cons) {
-            final img = Image.asset(
-              artwork(chapter.clamp(0, 23)),
+            Image small() => Image.asset(
+                  artwork(chapter.clamp(0, 23)),
+                  fit: BoxFit.cover,
+                  alignment: imgAlign,
+                  filterQuality: FilterQuality.medium,
+                  excludeFromSemantics: true,
+                );
+            final side = cons.biggest.shortestSide;
+            if (!side.isFinite || side < 600) return small();
+            final sigma = ((side - 600) / 200 + 1.6).clamp(1.6, 4.0);
+            Widget blurred() => ClipRect(
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+                    child: small(),
+                  ),
+                );
+            return Image.asset(
+              artworkHd(chapter.clamp(0, 23)),
               fit: BoxFit.cover,
-              alignment: imgAlign,
+              alignment: Alignment(imgAlign.x * 0.5, imgAlign.y),
               filterQuality: FilterQuality.medium,
               excludeFromSemantics: true,
-            );
-            final side = cons.biggest.shortestSide;
-            if (!side.isFinite || side < 600) return img;
-            final sigma = ((side - 600) / 200 + 1.6).clamp(1.6, 4.0);
-            return ClipRect(
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
-                child: img,
-              ),
+              errorBuilder: (_, _, _) => blurred(),
             );
           }),
           // Bölüm aşamasına göre çok zarif atmosferik ışık tonu (sabah, öğle, gün batımı, alacakaranlık)
