@@ -7,6 +7,7 @@ import '../update/updater.dart';
 import 'about_screen.dart';
 import 'achievements_screen.dart';
 import 'album_screen.dart';
+import '../state/events.dart';
 import '../state/quests.dart';
 import 'collection_screen.dart';
 import 'daily_screen.dart';
@@ -662,6 +663,58 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Haftalık etkinlik kartı: hedef, ilerleme, kalan gün; dokununca ayrıntı.
+  Widget _eventEntry() {
+    final e = eventThisWeek();
+    final v = eventValue();
+    final left = eventDaysLeft();
+    return _entry(
+      e.title,
+      e.icon,
+      detail: p.eventDone ? 'Tamamlandı · ödül alındı' : '$v/${e.target} · $left gün kaldı',
+      onTap: () => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: jadeNight,
+        showDragHandle: true,
+        builder: (_) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(e.icon, color: const Color(0xFFFFD98A)),
+                const SizedBox(width: 8),
+                Text(e.title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                const Spacer(),
+                Text('$left gün kaldı', style: const TextStyle(color: Colors.white60, fontWeight: FontWeight.w700)),
+              ]),
+              const SizedBox(height: 10),
+              Text(e.text(e.target), style: const TextStyle(color: Color(0xFFFFFBF0), fontSize: 15)),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: v / e.target,
+                  minHeight: 12,
+                  backgroundColor: Colors.white12,
+                  color: const Color(0xFFE2A93B),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text('$v / ${e.target}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 14),
+              Text(
+                p.eventDone
+                    ? 'Bu haftanın ödülü alındı. Pazartesi yeni etkinlik başlar.'
+                    : 'Ödül: $weeklyReward yeşim ve $weeklyRewardHints ipucu. Her pazartesi yeni etkinlik.',
+                style: const TextStyle(color: Color(0xFF9BF0D4), fontWeight: FontWeight.w700),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _menu() {
     final freeSave = p.savedGame('free');
     final daily = p.isUnlocked('daily');
@@ -688,11 +741,12 @@ class _HomeScreenState extends State<HomeScreen> {
         'Oyun Modları',
         Icons.dashboard_customize_outlined,
         detail: modes
-            ? 'Zen, Tepsi, Bağla ve Serbest'
+            ? 'Zen, Hafıza, Tepsi, Bağla, Serbest'
             : '${p.unlockFor('freeplay')!.level}. bölümde açılır',
         onTap: modes ? () => _go(const ModesScreen()) : null,
       ),
       if (p.completed >= 2) _questsEntry(),
+      if (p.completed >= 2) _eventEntry(),
       _entry(
         'Çini Albümü',
         Icons.auto_stories_outlined,

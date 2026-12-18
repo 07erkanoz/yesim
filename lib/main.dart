@@ -19,6 +19,8 @@ import 'ui/tray_screen.dart';
 import 'ui/collection_screen.dart';
 import 'ui/daily_screen.dart';
 import 'ui/free_play_screen.dart';
+import 'ui/editor_screen.dart';
+import 'core/custom_layout.dart';
 import 'ui/game_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/journey_screen.dart';
@@ -42,6 +44,19 @@ Future<void> main() async {
       p.powerCounts[id] = 3;
     }
     p.talentLevels['combo'] = 2;
+    final eg = EditorGrid();
+    for (var x = 1; x < 9; x++) {
+      for (var y = 1; y < 7; y++) {
+        if ((x - 4.5).abs() + (y - 3.5).abs() < 5) eg.toggle(x, y, 0);
+      }
+    }
+    for (var x = 3; x < 7; x++) {
+      for (var y = 2; y < 6; y++) {
+        eg.toggle(x, y, 1);
+      }
+    }
+    if (eg.count.isOdd) eg.toggle(1, 1, 0);
+    p.customLayouts.add(customLayoutToJson(eg.toLayout('ozel_0', 'Elmas Kale')));
     for (final (m, pl, w, t, b) in [('adventure', 64, 61, 9800.0, 71.0), ('daily', 12, 11, 2900.0, 150.0), ('zen', 9, 9, 1700.0, 120.0), ('tray', 6, 4, 900.0, 140.0)]) {
       p.modeStats[m] = ModeStats()..played = pl..won = w..totalSeconds = t..bestSeconds = b;
     }
@@ -109,6 +124,7 @@ Widget _startScreen() {
   if (s == 'tray') return const TrayScreen();
   if (s == 'link') return const LinkScreen();
   if (s == 'zen') return GameScreen(config: GameConfig.zen(0));
+  if (s == 'editor') return const EditorScreen(index: 0);
   if (s == 'memory') return GameScreen(config: GameConfig.memory(0));
   if (s.startsWith('level:')) return GameScreen(config: GameConfig.level(int.parse(s.substring(6))));
   return const HomeScreen();

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/rng.dart';
 import 'achievements.dart';
+import 'events.dart';
 import 'progress.dart';
 
 /// Günlük görev türü; [targets] arasından günün hedefi seçilir.
@@ -59,6 +60,7 @@ List<Quest> questsToday() {
 
 /// Görev sayacını artırır; biten görevin ödülünü verir ve duyurur.
 void questBump(String stat, [int n = 1]) {
+  eventBump(stat, n);
   final p = Progress.instance;
   final today = _today();
   if (p.questDay != today) {

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/board_code.dart';
+import '../core/custom_layout.dart';
+import 'editor_screen.dart';
 import '../core/layout.dart';
 import '../core/layout_gen.dart';
 import '../core/layouts.dart';
@@ -16,8 +18,19 @@ class _Choice {
   final String name;
   final Layout Function() build;
   final String group;
-  _Choice(this.name, this.group, this.build);
+
+  /// Benim grubundaysa kayıtlı dizilimin sırası.
+  final int? custom;
+  _Choice(this.name, this.group, this.build, {this.custom});
 }
+
+/// Oyuncunun çizdiği dizilimler ("Benim" grubu). Tahta kodu yalnız yerleşik
+/// dizilimler içindir; bu yüzden sona eklenir ve kodda kullanılmaz.
+List<_Choice> _customChoices() => [
+      for (var i = 0; i < Progress.instance.customLayouts.length; i++)
+        if (customLayoutFromJson(Progress.instance.customLayouts[i], i) case final l?)
+          _Choice(l.name, 'Benim', () => l, custom: i),
+    ];
 
 const _shapeNames = {
   'kare': 'Kare', 'elmas': 'Elmas', 'oval': 'Oval', 'hac': 'Haç', 'kum_saati': 'Kum Saati',
@@ -59,7 +72,17 @@ class FreePlayScreen extends StatefulWidget {
 }
 
 class _FreePlayScreenState extends State<FreePlayScreen> {
-  final _all = _choices();
+  final _base = _choices();
+  late List<_Choice> _all = [..._base, ..._customChoices()];
+
+  void _reloadCustom() => setState(() => _all = [..._base, ..._customChoices()]);
+
+  Future<void> _openEditor([int? index]) async {
+    await Navigator.of(context).push(fadeRoute(EditorScreen(index: index)));
+    if (!mounted) return;
+    _reloadCustom();
+    if (_group == 'Benim' && _list.isEmpty) setState(() => _group = 'Küçük');
+  }
   String _group = 'Küçük';
   int _sel = 0;
   int _difficulty = 1; // 0 kolay, 1 normal, 2 zor
@@ -80,7 +103,7 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
         layout: layout,
         seed: seed ?? DateTime.now().microsecondsSinceEpoch & BoardCode.maxSeed,
         distinctGroups: groups,
-        freeChoice: _all.indexOf(c),
+        freeChoice: c.custom == null ? _all.indexOf(c) : null,
         freeDiff: _difficulty,
         title: c.name,
         subtitle: '${c.group} · ${['Kolay', 'Normal', 'Zor'][_difficulty]}',
@@ -103,7 +126,7 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
         builder: (context, setLocal) {
           void submit() {
             final c = BoardCode.decode(ctl.text);
-            if (c == null || c.choice >= _all.length) {
+            if (c == null || c.choice >= _base.length) {
               setLocal(() => error = 'Bu kod geçerli değil');
             } else {
               Navigator.of(context).pop(c);
@@ -170,20 +193,42 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
               IconButton(
                   onPressed: () => Navigator.maybePop(context),
                   icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
-              const Text('Serbest Oyun', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: _askCode,
-                icon: const Icon(Icons.tag_rounded, color: Color(0xFFFFD98A), size: 18),
-                label: const Text('Kodla oyna',
-                    style: TextStyle(color: Color(0xFFFFD98A), fontWeight: FontWeight.w800)),
+              const Expanded(
+                child: Text('Serbest Oyun',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
               ),
+              // Dar ekranda yalnız simge (başlıkla çakışmasın).
+              if (MediaQuery.sizeOf(context).width < 520) ...[
+                IconButton(
+                  tooltip: 'Dizilim çiz',
+                  onPressed: () => _openEditor(),
+                  icon: const Icon(Icons.edit_rounded, color: Color(0xFFFFD98A)),
+                ),
+                IconButton(
+                  tooltip: 'Kodla oyna',
+                  onPressed: _askCode,
+                  icon: const Icon(Icons.tag_rounded, color: Color(0xFFFFD98A)),
+                ),
+              ] else ...[
+                TextButton.icon(
+                  onPressed: () => _openEditor(),
+                  icon: const Icon(Icons.edit_rounded, color: Color(0xFFFFD98A), size: 18),
+                  label: const Text('Dizilim çiz', style: TextStyle(color: Color(0xFFFFD98A), fontWeight: FontWeight.w800)),
+                ),
+                TextButton.icon(
+                  onPressed: _askCode,
+                  icon: const Icon(Icons.tag_rounded, color: Color(0xFFFFD98A), size: 18),
+                  label: const Text('Kodla oyna',
+                      style: TextStyle(color: Color(0xFFFFD98A), fontWeight: FontWeight.w800)),
+                ),
+              ],
               const SizedBox(width: 8),
             ]),
             Expanded(
               child: ContentWidth(max: 980, child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
                 _label('Tahta boyu'),
-                _segmented(['Küçük', 'Orta', 'Büyük', 'Klasik'], _group, (v) => setState(() {
+                _segmented(['Küçük', 'Orta', 'Büyük', 'Klasik', if (_all.any((c) => c.custom != null)) 'Benim'], _group, (v) => setState(() {
                       _group = v;
                       _sel = 0;
                     })),
@@ -284,6 +329,9 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
     final l = c.build();
     return GestureDetector(
       onTap: onTap,
+      // Kendi dizilimine basılı tut: editörde aç.
+      onLongPress: c.custom == null ? null : () => _openEditor(c.custom),
+      onSecondaryTap: c.custom == null ? null : () => _openEditor(c.custom),
       child: AnimatedScale(
         scale: sel ? 1.04 : 1,
         duration: const Duration(milliseconds: 250),

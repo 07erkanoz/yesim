@@ -710,6 +710,7 @@ class _GameScreenState extends State<GameScreen> {
     if (e == BoardEvent.won) {
       prog.clearGame(cfg.slot);
       prog.recordWin(cfg.mode.name, _c!.elapsed);
+      if (memory) questBump('memoryWins');
       Future<void>.delayed(const Duration(milliseconds: 3000), () {
         questBump('wins');
         if (_stars == 3) questBump('stars3');

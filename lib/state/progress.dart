@@ -65,6 +65,14 @@ class Progress extends ChangeNotifier {
   int powersUsed = 0;
   int sessionWins = 0; // kaydedilmez
 
+  /// Haftalık etkinlik: haftanın pazartesisi, ilerleme, ödül alındı mı.
+  String eventWeek = '';
+  int eventProgress = 0;
+  bool eventDone = false;
+
+  /// Oyuncunun dizilim editöründe çizdiği dizilimler (custom_layout.dart biçimi).
+  final List<Map<String, dynamic>> customLayouts = [];
+
   /// Mod başına istatistik (adventure, free, daily, zen, tray, link).
   final Map<String, ModeStats> modeStats = {};
   ModeStats statsFor(String mode) => modeStats.putIfAbsent(mode, ModeStats.new);
@@ -223,6 +231,12 @@ class Progress extends ChangeNotifier {
       trayWins = j['trayWins'] as int? ?? 0;
       linkWins = j['linkWins'] as int? ?? 0;
       bestCombo = j['bestCombo'] as int? ?? 0;
+      eventWeek = j['eventWeek'] as String? ?? '';
+      eventProgress = j['eventProg'] as int? ?? 0;
+      eventDone = j['eventDone'] as bool? ?? false;
+      customLayouts
+        ..clear()
+        ..addAll(((j['custom'] as List?) ?? []).map((e) => (e as Map).cast<String, dynamic>()));
       modeStats
         ..clear()
         ..addAll(((j['modeStats'] as Map?) ?? {})
@@ -305,6 +319,10 @@ class Progress extends ChangeNotifier {
           'linkWins': linkWins,
           'bestCombo': bestCombo,
           'modeStats': modeStats.map((k, v) => MapEntry(k, v.toJson())),
+          'custom': customLayouts,
+          'eventWeek': eventWeek,
+          'eventProg': eventProgress,
+          'eventDone': eventDone,
           'powersUsed': powersUsed,
           'simple': simpleMode,
           'lastSpin': lastSpin,
