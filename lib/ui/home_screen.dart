@@ -15,6 +15,7 @@ import 'jade_style.dart';
 import 'modes_screen.dart';
 import 'journey_screen.dart';
 import 'settings_screen.dart';
+import 'stats_screen.dart';
 import 'talents_screen.dart';
 import 'wheel_screen.dart';
 import 'widgets.dart';
@@ -430,11 +431,13 @@ class _HomeScreenState extends State<HomeScreen> {
               onSelected: (item) => _go(switch (item) {
                 'settings' => const SettingsScreen(),
                 'achievements' => const AchievementsScreen(),
+                'stats' => const StatsScreen(),
                 _ => const AboutScreen(),
               }),
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'settings', child: Text('Ayarlar')),
                 PopupMenuItem(value: 'achievements', child: Text('Başarımlar')),
+                PopupMenuItem(value: 'stats', child: Text('İstatistikler')),
                 PopupMenuItem(value: 'about', child: Text('Hakkında')),
               ],
             ),

@@ -64,6 +64,28 @@ class Progress extends ChangeNotifier {
   int bestCombo = 0;
   int powersUsed = 0;
   int sessionWins = 0; // kaydedilmez
+
+  /// Mod başına istatistik (adventure, free, daily, zen, tray, link).
+  final Map<String, ModeStats> modeStats = {};
+  ModeStats statsFor(String mode) => modeStats.putIfAbsent(mode, ModeStats.new);
+
+  /// Yeni bir oyun başladı (devam edilen kayıtlar sayılmaz).
+  void recordStart(String mode) => update((p) {
+        final s = p.statsFor(mode);
+        s.played++;
+        s.last = DateTime.now().toIso8601String().substring(0, 10);
+      });
+
+  /// Oyun kazanıldı; [seconds] oyun süresi.
+  void recordWin(String mode, double seconds) => update((p) {
+        final s = p.statsFor(mode);
+        s.won++;
+        if (s.played < s.won) s.played = s.won;
+        if (seconds > 0) {
+          s.totalSeconds += seconds;
+          if (s.bestSeconds == 0 || seconds < s.bestSeconds) s.bestSeconds = seconds;
+        }
+      });
   final Set<String> flags = {};
   final Set<String> achievements = {};
   int flag(String f) => flags.contains(f) ? 1 : 0;
@@ -200,6 +222,10 @@ class Progress extends ChangeNotifier {
       trayWins = j['trayWins'] as int? ?? 0;
       linkWins = j['linkWins'] as int? ?? 0;
       bestCombo = j['bestCombo'] as int? ?? 0;
+      modeStats
+        ..clear()
+        ..addAll(((j['modeStats'] as Map?) ?? {})
+            .map((k, v) => MapEntry(k as String, ModeStats.fromJson((v as Map).cast<String, dynamic>()))));
       powersUsed = j['powersUsed'] as int? ?? 0;
       simpleMode = j['simple'] as bool? ?? false;
       lastSpin = j['lastSpin'] as String? ?? '';
@@ -277,6 +303,7 @@ class Progress extends ChangeNotifier {
           'trayWins': trayWins,
           'linkWins': linkWins,
           'bestCombo': bestCombo,
+          'modeStats': modeStats.map((k, v) => MapEntry(k, v.toJson())),
           'powersUsed': powersUsed,
           'simple': simpleMode,
           'lastSpin': lastSpin,
@@ -437,4 +464,27 @@ LevelReward completeLevel(int level, int stars) {
   final news = [for (final u in unlocks) if (u.level > before + 1 && u.level <= p.completed + 1) u];
   return LevelReward(level, stars, jade, hints, shuffles, chest, first, news, gained,
       chapterClear: chapterClear, pieces: pieces, pagesDone: pagesDone);
+}
+
+/// Bir oyun modunun istatistiği.
+class ModeStats {
+  int played = 0, won = 0;
+  double totalSeconds = 0, bestSeconds = 0;
+
+  /// Son oynanan gün (yyyy-aa-gg).
+  String last = '';
+
+  ModeStats();
+
+  double get winRate => played == 0 ? 0 : won / played;
+  double get averageSeconds => won == 0 ? 0 : totalSeconds / won;
+
+  Map<String, dynamic> toJson() => {'p': played, 'w': won, 't': totalSeconds, 'b': bestSeconds, 'l': last};
+
+  factory ModeStats.fromJson(Map<String, dynamic> j) => ModeStats()
+    ..played = j['p'] as int? ?? 0
+    ..won = j['w'] as int? ?? 0
+    ..totalSeconds = (j['t'] as num?)?.toDouble() ?? 0
+    ..bestSeconds = (j['b'] as num?)?.toDouble() ?? 0
+    ..last = j['l'] as String? ?? '';
 }

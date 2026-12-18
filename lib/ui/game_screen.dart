@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../audio/sfx.dart';
+import '../core/board_code.dart';
 import '../core/daily.dart';
 import '../core/game.dart';
 import '../core/layout.dart';
@@ -57,6 +58,9 @@ class GameConfig {
   /// Kayıttan devam ediliyorsa kayıt verisi.
   final Map<String, dynamic>? resume;
 
+  /// Serbest Oyun: dizilim sırası ve zorluk (paylaşılabilir tahta kodu için).
+  final int? freeChoice, freeDiff;
+
   String get slot => mode.name;
 
   const GameConfig({
@@ -81,6 +85,8 @@ class GameConfig {
     this.levelType = LevelType.normal,
     this.timeLimit,
     this.boardName = '',
+    this.freeChoice,
+    this.freeDiff,
   });
 
   Map<String, dynamic> toJson() => {
@@ -102,6 +108,8 @@ class GameConfig {
     'par': parSeconds,
     'daily': dailyKey,
     'seed': seed,
+    if (freeChoice != null) 'fc': freeChoice,
+    if (freeDiff != null) 'fd': freeDiff,
   };
 
   static int _zenSceneLevel(int round) => 1 + (round * 7) % levelsPerTour;
@@ -176,6 +184,8 @@ class GameConfig {
       boardName: c['board'] as String? ?? '',
       dailyKey: c['daily'] as String?,
       resume: save,
+      freeChoice: c['fc'] as int?,
+      freeDiff: c['fd'] as int?,
     );
   }
 
@@ -389,6 +399,7 @@ class _GameScreenState extends State<GameScreen> {
       c.score = resume['score'] as int? ?? 0;
       _freeHints = resume['freeHints'] as int? ?? _freeHints;
     } else {
+      prog.recordStart(cfg.mode.name);
       if (adventure && cfg.level == 1 && prog.completed == 0) {
         _tutorialStep = 0;
         Future<void>.delayed(
@@ -661,6 +672,7 @@ class _GameScreenState extends State<GameScreen> {
     }
     if (e == BoardEvent.won) {
       prog.clearGame(cfg.slot);
+      prog.recordWin(cfg.mode.name, _c!.elapsed);
       Future<void>.delayed(const Duration(milliseconds: 3000), () {
         questBump('wins');
         if (_stars == 3) questBump('stars3');
@@ -862,7 +874,7 @@ class _GameScreenState extends State<GameScreen> {
       prog.clearGame(cfg.slot);
       final seed = adventure || cfg.mode == GameMode.daily
           ? cfg.seed
-          : DateTime.now().microsecondsSinceEpoch & 0x7FFFFFFF;
+          : DateTime.now().microsecondsSinceEpoch & BoardCode.maxSeed;
       old.newGame(
         Game.newGame(
           old.game.layout,
@@ -875,6 +887,15 @@ class _GameScreenState extends State<GameScreen> {
       );
       _applyTalents();
     });
+    prog.recordStart(cfg.mode.name);
+  }
+
+  /// Serbest Oyun tahtasının paylaşılabilir kodu (yoksa null).
+  String? get _boardCode {
+    final c = _c;
+    if (cfg.mode != GameMode.free || cfg.freeChoice == null || c == null) return null;
+    if (c.game.seed > BoardCode.maxSeed) return null;
+    return BoardCode(cfg.freeChoice!, cfg.freeDiff ?? 1, c.game.seed).encode();
   }
 
   void _next() {
@@ -978,6 +999,7 @@ class _GameScreenState extends State<GameScreen> {
                         for (final g in _gifts) 'Hediye: $g',
                       ],
                       accent: Color(cfg.accent),
+                      code: _boardCode,
                       onNext: adventure
                           ? _next
                           : cfg.mode == GameMode.daily

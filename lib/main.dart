@@ -22,6 +22,8 @@ import 'ui/free_play_screen.dart';
 import 'ui/game_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/journey_screen.dart';
+import 'ui/settings_screen.dart';
+import 'ui/stats_screen.dart';
 import 'ui/talents_screen.dart';
 import 'ui/wheel_screen.dart';
 
@@ -40,6 +42,9 @@ Future<void> main() async {
       p.powerCounts[id] = 3;
     }
     p.talentLevels['combo'] = 2;
+    for (final (m, pl, w, t, b) in [('adventure', 64, 61, 9800.0, 71.0), ('daily', 12, 11, 2900.0, 150.0), ('zen', 9, 9, 1700.0, 120.0), ('tray', 6, 4, 900.0, 140.0)]) {
+      p.modeStats[m] = ModeStats()..played = pl..won = w..totalSeconds = t..bestSeconds = b;
+    }
     p.talentLevels['jade'] = 1;
     for (var i = 0; i < 9; i++) {
       if (i != 4) p.albumPieces.add('0:$i');
@@ -91,6 +96,8 @@ Widget _startScreen() {
   if (s == 'album') return const AlbumScreen();
   if (s == 'modes') return const ModesScreen();
   if (s == 'about') return const AboutScreen();
+  if (s == 'stats') return const StatsScreen();
+  if (s == 'settings') return const SettingsScreen();
   if (s.startsWith('update')) return _UpdatePreview(stage: s == 'update:indir' ? 1 : 0);
   if (s == 'tray') return const TrayScreen();
   if (s == 'link') return const LinkScreen();

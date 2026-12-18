@@ -58,11 +58,16 @@ class _LinkScreenState extends State<LinkScreen> with SingleTickerProviderStateM
   int get _w => (6 + widget.round ~/ 2).clamp(6, 8);
   int get _h => (8 + widget.round ~/ 2).clamp(8, 10);
 
+  /// İstatistik için oyun süresi.
+  final Stopwatch _clock = Stopwatch();
+
   @override
   void initState() {
     super.initState();
     g = LinkGame.generate(_w, _h, DateTime.now().microsecondsSinceEpoch & 0x7FFFFFFF,
         distinct: (10 + widget.round * 2).clamp(10, 30));
+    _clock.start();
+    p.recordStart('link');
     _kick();
   }
 
@@ -148,6 +153,7 @@ class _LinkScreenState extends State<LinkScreen> with SingleTickerProviderStateM
       _won = true;
       p.update((p) {
         p.linkWins++;
+        p.recordWin('link', _clock.elapsedMilliseconds / 1000);
         p.jade += 15 * (Progress.festival ? 2 : 1);
       });
       questBump('wins');

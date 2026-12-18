@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +23,9 @@ class RewardOverlay extends StatefulWidget {
   final String nextLabel;
   final List<String> extras;
 
+  /// Serbest Oyun tahta kodu: dokununca panoya kopyalanır.
+  final String? code;
+
   const RewardOverlay({
     super.key,
     required this.reward,
@@ -35,6 +39,7 @@ class RewardOverlay extends StatefulWidget {
     required this.onMenu,
     required this.nextLabel,
     this.extras = const [],
+    this.code,
   });
 
   @override
@@ -124,6 +129,10 @@ class _RewardOverlayState extends State<RewardOverlay> with TickerProviderStateM
                                 style: const TextStyle(color: Color(0xFFB8862E), fontWeight: FontWeight.w800)),
                           ),
                         ),
+                      if (widget.code != null) ...[
+                        const SizedBox(height: 10),
+                        _CodeChip(code: widget.code!),
+                      ],
                       if (r != null) ...[
                         const SizedBox(height: 16),
                         _jadeRow(r),
@@ -399,4 +408,45 @@ class _RaysPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RaysPainter old) => false;
+}
+
+/// Tahta kodu rozeti: mürekkep zemin, altın yazı; dokununca kopyalar.
+class _CodeChip extends StatefulWidget {
+  final String code;
+  const _CodeChip({required this.code});
+  @override
+  State<_CodeChip> createState() => _CodeChipState();
+}
+
+class _CodeChipState extends State<_CodeChip> {
+  bool _copied = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () async {
+          await Clipboard.setData(ClipboardData(text: widget.code));
+          if (mounted) setState(() => _copied = true);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFF16233A),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2A93B)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Tahta kodu  ', style: TextStyle(color: Color(0xFFFFFBF0), fontSize: 13, fontWeight: FontWeight.w700)),
+            Text(widget.code,
+                style: const TextStyle(
+                    color: Color(0xFFFFD98A), fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+            const SizedBox(width: 8),
+            Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: 16, color: const Color(0xFFFFD98A)),
+          ]),
+        ),
+      ),
+    );
+  }
 }

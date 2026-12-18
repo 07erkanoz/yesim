@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/board_code.dart';
 import '../core/layout.dart';
 import '../core/layout_gen.dart';
 import '../core/layouts.dart';
@@ -68,7 +69,7 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
 
   TableTheme get _theme => tableThemes.firstWhere((t) => t.id == p.theme, orElse: () => tableThemes.first);
 
-  void _start() {
+  void _start({int? seed}) {
     final c = _list[_sel.clamp(0, _list.length - 1)];
     final layout = c.build();
     final groups = [10, 22, 36][_difficulty];
@@ -77,8 +78,10 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
       config: GameConfig(
         mode: GameMode.free,
         layout: layout,
-        seed: DateTime.now().microsecondsSinceEpoch & 0x7FFFFFFF,
+        seed: seed ?? DateTime.now().microsecondsSinceEpoch & BoardCode.maxSeed,
         distinctGroups: groups,
+        freeChoice: _all.indexOf(c),
+        freeDiff: _difficulty,
         title: c.name,
         subtitle: '${c.group} · ${['Kolay', 'Normal', 'Zor'][_difficulty]}',
         tableTop: t.top,
@@ -88,6 +91,61 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
         palette: TilePalette.byId(p.tileSet),
       ),
     )));
+  }
+
+  /// Bir arkadaşın paylaştığı tahta kodunu sorar ve aynı tahtayı açar.
+  Future<void> _askCode() async {
+    final ctl = TextEditingController();
+    String? error;
+    final code = await showDialog<BoardCode>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) {
+          void submit() {
+            final c = BoardCode.decode(ctl.text);
+            if (c == null || c.choice >= _all.length) {
+              setLocal(() => error = 'Bu kod geçerli değil');
+            } else {
+              Navigator.of(context).pop(c);
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: const Color(0xFF0E4A3B),
+            title: const Text('Tahta kodu', style: TextStyle(color: Color(0xFFFFFBF0), fontWeight: FontWeight.w900)),
+            content: TextField(
+              controller: ctl,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              style: const TextStyle(color: Color(0xFFFFD98A), fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 2),
+              decoration: InputDecoration(
+                hintText: 'XXXX-XXXX',
+                hintStyle: const TextStyle(color: Colors.white30),
+                errorText: error,
+              ),
+              onSubmitted: (_) => submit(),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Vazgeç', style: TextStyle(color: Colors.white70))),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE2A93B), foregroundColor: const Color(0xFF16233A)),
+                onPressed: submit,
+                child: const Text('Oyna', style: TextStyle(fontWeight: FontWeight.w900)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    ctl.dispose();
+    if (code == null || !mounted) return;
+    final choice = _all[code.choice];
+    setState(() {
+      _group = choice.group;
+      _sel = _list.indexOf(choice);
+      _difficulty = code.difficulty;
+    });
+    _start(seed: code.seed);
   }
 
   @override
@@ -113,6 +171,14 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
                   onPressed: () => Navigator.maybePop(context),
                   icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
               const Text('Serbest Oyun', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: _askCode,
+                icon: const Icon(Icons.tag_rounded, color: Color(0xFFFFD98A), size: 18),
+                label: const Text('Kodla oyna',
+                    style: TextStyle(color: Color(0xFFFFD98A), fontWeight: FontWeight.w800)),
+              ),
+              const SizedBox(width: 8),
             ]),
             Expanded(
               child: ContentWidth(max: 980, child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [

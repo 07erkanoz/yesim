@@ -60,6 +60,9 @@ class _TrayScreenState extends State<TrayScreen> with SingleTickerProviderStateM
 
   static const _boards = ['kalp', 'kubbe', 'kelebek', 'lale', 'mantar', 'kupa', 'ev', 'tac', 'kedi', 'fener2', 'zigurat', 'agac2'];
 
+  /// İstatistik için oyun süresi.
+  final Stopwatch _clock = Stopwatch();
+
   @override
   void initState() {
     super.initState();
@@ -80,6 +83,10 @@ class _TrayScreenState extends State<TrayScreen> with SingleTickerProviderStateM
     final Layout l = pictogramLayout('tepsi_${widget.round}', pictogramNames[key] ?? 'Tepsi', pictograms[key]!,
         maxHeight: (2 + widget.round ~/ 3).clamp(2, 4));
     g = TrayGame.generate(l, DateTime.now().microsecondsSinceEpoch & 0x7FFFFFFF, distinct: (8 + widget.round).clamp(8, 20));
+    _clock
+      ..reset()
+      ..start();
+    p.recordStart('tray');
     _flies.clear();
     _clears.clear();
     _trayX.clear();
@@ -219,6 +226,7 @@ class _TrayScreenState extends State<TrayScreen> with SingleTickerProviderStateM
       _resultWin = true;
       p.update((p) {
         p.trayWins++;
+        p.recordWin('tray', _clock.elapsedMilliseconds / 1000);
         p.jade += 15 * (Progress.festival ? 2 : 1);
       });
       questBump('wins');
