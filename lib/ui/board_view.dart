@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -113,6 +114,7 @@ class _BoardViewState extends State<BoardView>
         child: Listener(
           onPointerDown: (e) {
             _downPos = e.localPosition;
+            _downKind = e.kind;
             if (e.kind == PointerDeviceKind.mouse && e.buttons == kSecondaryMouseButton) {
               c.undo();
             }
@@ -134,6 +136,23 @@ class _BoardViewState extends State<BoardView>
                 return;
               }
               c.tapAt(d.localPosition);
+            },
+            // Dokunmatikte basılı tut: parmağın altındaki taşlar büyüteçte
+            // (parmağın üstünde) görünür; bırakınca kapanır, seçim yapmaz.
+            onLongPressStart: (d) {
+              if (_downKind != PointerDeviceKind.touch || c.active3d) return;
+              c.dragCancel();
+              HapticFeedback.selectionClick();
+              setState(() => _lens = d.localPosition);
+            },
+            onLongPressMoveUpdate: (d) {
+              if (_lens != null) setState(() => _lens = d.localPosition);
+            },
+            onLongPressEnd: (_) {
+              if (_lens != null) setState(() => _lens = null);
+            },
+            onLongPressCancel: () {
+              if (_lens != null) setState(() => _lens = null);
             },
             onScaleStart: (d) {
               _startZoom = c.userZoom;
@@ -188,10 +207,40 @@ class _BoardViewState extends State<BoardView>
           ),
         ),
       );
-      return board;
+      final lens = _lens;
+      // Tahta hep aynı Stack içinde kalır: büyüteç açılıp kapanırken dokunma
+      // tanıyıcı yeniden kurulmasın (yoksa parmak kalkınca kapanma gelmez).
+      if (lens == null) return Stack(children: [board]);
+      // Büyüteç parmağın 100 px üstünde; ekranın üstüne taşarsa aşağı iner
+      // ve odak noktası yine parmağın altında kalır.
+      const r = 78.0, lift = 104.0;
+      final center = Offset(
+        lens.dx.clamp(r, math.max(r, cons.maxWidth - r)),
+        math.max(r, lens.dy - lift),
+      );
+      return Stack(children: [
+        board,
+        Positioned(
+          left: center.dx - r,
+          top: center.dy - r,
+          child: IgnorePointer(
+            child: RawMagnifier(
+              size: const Size(r * 2, r * 2),
+              magnificationScale: 2.0,
+              focalPointOffset: lens - center,
+              decoration: const MagnifierDecoration(
+                shape: CircleBorder(side: BorderSide(color: Color(0xFFE2A93B), width: 3)),
+                shadows: [BoxShadow(color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 6))],
+              ),
+            ),
+          ),
+        ),
+      ]);
     });
   }
 
+  Offset? _lens;
+  PointerDeviceKind? _downKind;
   double _startZoom = 1;
   Offset _lastFocal = Offset.zero;
   Offset? _downPos;
@@ -445,6 +494,16 @@ class _BoardPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 3.2
             ..color = Color.fromRGBO(102, 221, 177, (0.7 + 0.25 * pulse) * alpha),
+        );
+      } else if (c.focused == i) {
+        // Klavye odağı: altın çerçeve (seçimin yeşim rengiyle karışmaz).
+        canvas.drawRRect(top, Paint()..color = const Color(0x22FFD98A));
+        canvas.drawRRect(
+          top.deflate(1.5),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4
+            ..color = const Color(0xFFE2A93B),
         );
       } else if (c.hovered == i) {
         canvas.drawRRect(top, Paint()..color = const Color(0x18FFFFFF));

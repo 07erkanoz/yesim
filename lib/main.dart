@@ -51,6 +51,13 @@ Future<void> main() async {
       if (i.isEven) p.albumPieces.add('1:$i');
     }
   }
+  // Geliştirme: YESIM_TILESET=kimlik ile taş setini (kaydetmeden) seç.
+  final ts = Platform.environment['YESIM_TILESET'];
+  if (ts != null) {
+    Progress.instance
+      ..noSave = true
+      ..tileSet = ts;
+  }
   await Sfx.instance.init();
   Sfx.instance.enabled = Progress.instance.sound;
   // Müzik arka planda üretilir; arayüz beklemez.

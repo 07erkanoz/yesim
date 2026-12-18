@@ -107,7 +107,8 @@ class Progress extends ChangeNotifier {
 
   /// Bir taş seti açık mı: ulaşılan durakların setleri ve açılış listesi.
   bool tileSetUnlocked(String id) {
-    if (id == 'klasik' || id == 'kontrast') return true;
+    // Erişilebilirlik setleri baştan açık.
+    if (id == 'klasik' || id == 'kontrast' || id.startsWith('renkkor_')) return true;
     for (var k = 0; k * levelsPerChapter < completed + 1; k++) {
       if (chapterTileSet(k * levelsPerChapter + 1) == id) return true;
     }

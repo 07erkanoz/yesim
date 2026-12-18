@@ -346,7 +346,50 @@ class TilePalette {
     frame: Color(0x5AB0532C),
   );
 
-  static const all = [klasik, bahce, deniz, gokyuzu, ziyafet, botanik, gece, kontrast, altin, mercan, lavanta, obsidyen];
+  /// Renk körlüğü (kırmızı-yeşil: protan/deutan): Okabe-Ito renkleri; kırmızı
+  /// cıvaya, yeşil mavimsi yeşile kayar, parlaklık farkı büyür; köşe rakamı hep açık.
+  static const renkKorKY = TilePalette(
+    id: 'renkkor_ky',
+    name: 'Renk Dostu (kırmızı-yeşil)',
+    ivoryTop: Color(0xFFFFFFFF),
+    ivoryMid: Color(0xFFFBFAF6),
+    ivoryBottom: Color(0xFFEFEBE0),
+    ink: Color(0xFF111111),
+    inkSoft: Color(0xFF333333),
+    red: Color(0xFFD55E00),
+    redDark: Color(0xFF8A3C00),
+    green: Color(0xFF009E73),
+    greenDark: Color(0xFF00604A),
+    greenLight: Color(0xFF56C8A6),
+    blue: Color(0xFF0060A8),
+    blueDark: Color(0xFF003A66),
+    frame: Color(0x00000000),
+    inset: 0.065,
+    forceIndex: true,
+  );
+
+  /// Renk körlüğü (mavi-sarı: tritan): mavi koyu mürekkebe, yeşil orta tona çekilir.
+  static const renkKorMS = TilePalette(
+    id: 'renkkor_ms',
+    name: 'Renk Dostu (mavi-sarı)',
+    ivoryTop: Color(0xFFFFFFFF),
+    ivoryMid: Color(0xFFFBFAF6),
+    ivoryBottom: Color(0xFFEFEBE0),
+    ink: Color(0xFF111111),
+    inkSoft: Color(0xFF333333),
+    red: Color(0xFFCC2B2B),
+    redDark: Color(0xFF861818),
+    green: Color(0xFF3D8B5A),
+    greenDark: Color(0xFF1F5535),
+    greenLight: Color(0xFF7BC296),
+    blue: Color(0xFF1B1F3B),
+    blueDark: Color(0xFF0A0C1C),
+    frame: Color(0x00000000),
+    inset: 0.065,
+    forceIndex: true,
+  );
+
+  static const all = [klasik, bahce, deniz, gokyuzu, ziyafet, botanik, gece, kontrast, renkKorKY, renkKorMS, altin, mercan, lavanta, obsidyen];
 
   static TilePalette byId(String id) => all.firstWhere((p) => p.id == id, orElse: () => klasik);
 }

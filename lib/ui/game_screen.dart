@@ -916,6 +916,15 @@ class _GameScreenState extends State<GameScreen> {
         SingleActivator(LogicalKeyboardKey.keyH): _Hint(),
         SingleActivator(LogicalKeyboardKey.keyS): _Shuffle(),
         SingleActivator(LogicalKeyboardKey.escape): _Back(),
+        SingleActivator(LogicalKeyboardKey.arrowLeft): _FocusMove(Offset(-1, 0)),
+        SingleActivator(LogicalKeyboardKey.arrowRight): _FocusMove(Offset(1, 0)),
+        SingleActivator(LogicalKeyboardKey.arrowUp): _FocusMove(Offset(0, -1)),
+        SingleActivator(LogicalKeyboardKey.arrowDown): _FocusMove(Offset(0, 1)),
+        SingleActivator(LogicalKeyboardKey.tab): _FocusNext(false),
+        SingleActivator(LogicalKeyboardKey.tab, shift: true): _FocusNext(true),
+        SingleActivator(LogicalKeyboardKey.enter): _Activate(),
+        SingleActivator(LogicalKeyboardKey.numpadEnter): _Activate(),
+        SingleActivator(LogicalKeyboardKey.space): _Activate(),
       },
       child: Actions(
         actions: {
@@ -923,6 +932,9 @@ class _GameScreenState extends State<GameScreen> {
           _Redo: CallbackAction<_Redo>(onInvoke: (_) => _c?.redo()),
           _Hint: CallbackAction<_Hint>(onInvoke: (_) => _useHint()),
           _Shuffle: CallbackAction<_Shuffle>(onInvoke: (_) => _useShuffle()),
+          _FocusMove: CallbackAction<_FocusMove>(onInvoke: (i) => _c?.focusMove(i.dir)),
+          _FocusNext: CallbackAction<_FocusNext>(onInvoke: (i) => _c?.focusNext(back: i.back)),
+          _Activate: CallbackAction<_Activate>(onInvoke: (_) => _c?.activateFocused()),
           _Back: CallbackAction<_Back>(
             onInvoke: (_) => Navigator.maybePop(context),
           ),
@@ -2004,6 +2016,21 @@ class _Shuffle extends Intent {
 
 class _Back extends Intent {
   const _Back();
+}
+
+/// Klavye: ok tuşlarıyla serbest taşlar arasında gezinme.
+class _FocusMove extends Intent {
+  final Offset dir;
+  const _FocusMove(this.dir);
+}
+
+class _FocusNext extends Intent {
+  final bool back;
+  const _FocusNext(this.back);
+}
+
+class _Activate extends Intent {
+  const _Activate();
 }
 
 class _BoardTool extends StatelessWidget {

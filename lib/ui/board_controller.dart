@@ -697,12 +697,85 @@ class BoardController extends ChangeNotifier {
     _kick();
   }
 
+  // ---- Klavye ile oynama --------------------------------------------------
+
+  /// Klavye odağındaki serbest taş (yoksa null).
+  int? focused;
+
+  List<int> get _focusable => [for (final i in board.freeSlots()) if (board.present[i]) i];
+
+  /// Odak yoksa ya da taş artık serbest değilse ekrana en yakın serbest taşa geç.
+  void _ensureFocus() {
+    final free = _focusable;
+    if (free.isEmpty) {
+      focused = null;
+      return;
+    }
+    if (focused != null && free.contains(focused)) return;
+    final ref = focused != null ? slotRect(focused!).center : camera.center;
+    free.sort((a, b) => (slotRect(a).center - ref).distance.compareTo((slotRect(b).center - ref).distance));
+    focused = free.first;
+  }
+
+  /// Ok tuşu: [dir] yönündeki en yakın serbest taşa geç.
+  void focusMove(Offset dir) {
+    if (focused == null || !_focusable.contains(focused)) {
+      _ensureFocus();
+      _kick();
+      return;
+    }
+    final from = slotRect(focused!).center;
+    int? best;
+    var bestScore = double.infinity;
+    for (final j in _focusable) {
+      if (j == focused) continue;
+      final v = slotRect(j).center - from;
+      final along = v.dx * dir.dx + v.dy * dir.dy;
+      if (along < kW * 0.25) continue;
+      final perp = (v.dx * dir.dy - v.dy * dir.dx).abs();
+      final score = along + perp * 2.2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = j;
+      }
+    }
+    if (best != null) focused = best;
+    _kick();
+  }
+
+  /// Tab: serbest taşlar arasında okuma sırasıyla (yukarıdan aşağı, soldan sağa) gez.
+  void focusNext({bool back = false}) {
+    final free = _focusable
+      ..sort((a, b) {
+        final ra = slotRect(a).center, rb = slotRect(b).center;
+        final dy = ra.dy - rb.dy;
+        if (dy.abs() > kH * 0.4) return dy.sign.toInt();
+        return ra.dx.compareTo(rb.dx);
+      });
+    if (free.isEmpty) return;
+    final k = focused == null ? -1 : free.indexOf(focused!);
+    focused = free[(k + (back ? -1 : 1) + free.length) % free.length];
+    _kick();
+  }
+
+  /// Enter/Boşluk: odaktaki taşı seç (dokunmakla aynı).
+  void activateFocused() {
+    _ensureFocus();
+    final f = focused;
+    if (f == null || viewSize.isEmpty) return;
+    tapAt(toView(slotRect(f).center), keepFocus: true);
+    // Eşleşince taş kalkar: odak en yakın serbest taşa geçer.
+    _ensureFocus();
+    _kick();
+  }
+
   double _pan(int i) {
     if (camera.isEmpty) return 0;
     return ((slotRect(i).center.dx - camera.left) / camera.width) * 1.6 - 0.8;
   }
 
-  void tapAt(Offset view) {
+  void tapAt(Offset view, {bool keepFocus = false}) {
+    if (!keepFocus) focused = null;
     if (_won || shuffleT >= 0 || autoCompleting) return;
     lastActionTime = time;
     dragCancel();
