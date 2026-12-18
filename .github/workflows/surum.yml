@@ -163,13 +163,15 @@ jobs:
           fi
           echo "### Yayımlandı: v$V" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"; echo "$sums" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - name: LifeOS Mağaza'nın Android bağlantısı (lifeos-depo)
+      - name: LifeOS Mağaza'nın Android ve Linux bağlantıları (lifeos-depo)
         env:
           DEPO_TOKEN: ${{ secrets.LIFEOS_DEPO_TOKEN }}
         run: |
           if [ -z "$DEPO_TOKEN" ]; then
-            echo "LIFEOS_DEPO_TOKEN yok; lifeos-depo'daki yesim.apk elle yenilenmeli." >> "$GITHUB_STEP_SUMMARY"
+            echo "LIFEOS_DEPO_TOKEN yok; lifeos-depo'daki yesim.apk ve yesim-linux-x86_64.tar.gz elle yenilenmeli." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          GH_TOKEN="$DEPO_TOKEN" gh release upload yesim out/yesim.apk --clobber --repo 07erkanoz/lifeos-depo
-          echo "lifeos-depo 'yesim' sürümündeki APK yenilendi." >> "$GITHUB_STEP_SUMMARY"
+          # Mağaza bağlantıları sabit adlı dosyaları gösterir (Android ve Linux).
+          cp "out/yesim-$V-x86_64.tar.gz" out/yesim-linux-x86_64.tar.gz
+          GH_TOKEN="$DEPO_TOKEN" gh release upload yesim out/yesim.apk out/yesim-linux-x86_64.tar.gz --clobber --repo 07erkanoz/lifeos-depo
+          echo "lifeos-depo 'yesim' sürümündeki APK ve Linux paketi yenilendi." >> "$GITHUB_STEP_SUMMARY"
