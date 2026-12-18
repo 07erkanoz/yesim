@@ -69,7 +69,7 @@ class _TalentsScreenState extends State<TalentsScreen> {
               const SizedBox(width: 12),
             ]),
             Expanded(
-              child: ListView(padding: const EdgeInsets.all(16), children: [
+              child: ContentWidth(child: ListView(padding: const EdgeInsets.all(16), children: [
                 const _Head('Güçler', 'Oyun sırasında tek dokunuşla kullanılır.'),
                 for (var i = 0; i < powers.length; i++)
                   PopIn(delay: Duration(milliseconds: 60 * i), child: _powerCard(powers[i])),
@@ -83,7 +83,7 @@ class _TalentsScreenState extends State<TalentsScreen> {
                     opacity: talentsOpen ? 1 : 0.45,
                     child: PopIn(delay: Duration(milliseconds: 240 + 60 * i), child: _talentCard(talents[i], talentsOpen)),
                   ),
-              ]),
+              ])),
             ),
           ]),
         ),

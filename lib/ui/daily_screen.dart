@@ -65,7 +65,7 @@ class _DailyScreenState extends State<DailyScreen> {
               const SizedBox(width: 12),
             ]),
             Expanded(
-              child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
+              child: ContentWidth(max: 560, child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
                 Center(
                   child: Text('${monthName(t.month)} ${t.year}',
                       style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
@@ -109,7 +109,7 @@ class _DailyScreenState extends State<DailyScreen> {
                             value: math.min(1, doneThisMonth / 20),
                             minHeight: 10,
                             backgroundColor: Colors.white12,
-                            color: const Color(0xFFD98AE8),
+                            color: const Color(0xFFFFD98A),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -139,19 +139,19 @@ class _DailyScreenState extends State<DailyScreen> {
                     ),
                   ]),
                 ),
-              ]),
+              ])),
             ),
-            Padding(
+            ContentWidth(max: 560, child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
               child: BigButton(
                 label: _sel == t ? 'Bugünü oyna' : '${_sel.day} ${monthName(_sel.month)} oyna',
                 sublabel: selDone ? 'Yeniden oyna' : 'Seriyi sürdür',
                 icon: Icons.play_arrow_rounded,
-                color: const Color(0xFFA35CB8),
+                color: const Color(0xFF1F7A63),
                 glow: !selDone,
                 onTap: () => _play(_sel),
               ),
-            ),
+            )),
           ]),
         ),
       ]),

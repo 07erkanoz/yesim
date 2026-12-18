@@ -57,7 +57,7 @@ class AboutScreen extends StatelessWidget {
               const Text('Hakkında', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
             ]),
             Expanded(
-              child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+              child: ContentWidth(child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
                 // Başlık: ikon, ad, sürüm
                 Center(
                   child: Column(children: [
@@ -147,7 +147,7 @@ class AboutScreen extends StatelessWidget {
                     label: const Text('Kaynak ve sürümler', style: TextStyle(color: Color(0xFFFFD98A), fontWeight: FontWeight.w800)),
                   ),
                 ]),
-              ]),
+              ])),
             ),
           ]),
         ),

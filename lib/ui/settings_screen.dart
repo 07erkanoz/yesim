@@ -36,7 +36,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const Text('Ayarlar', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
             ]),
             Expanded(
-              child: ListView(padding: const EdgeInsets.all(12), children: [
+              child: ContentWidth(child: ListView(padding: const EdgeInsets.all(12), children: [
                 SwitchListTile(
                   title: const Text('Ses', style: style),
                   value: p.sound,
@@ -184,7 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     label: const Text('İlerlemeyi sıfırla', style: TextStyle(color: Colors.white54)),
                   ),
                 ),
-              ]),
+              ])),
             ),
           ]),
         ),

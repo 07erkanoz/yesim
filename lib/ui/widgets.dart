@@ -728,3 +728,17 @@ class _PowerButtonState extends State<PowerButton> with SingleTickerProviderStat
     );
   }
 }
+
+/// Geniş ekranda (masaüstü, tablet yatay) içeriği okunaklı bir sütuna sınırlar;
+/// dar ekranda hiçbir şey değiştirmez.
+class ContentWidth extends StatelessWidget {
+  final double max;
+  final Widget child;
+  const ContentWidth({super.key, this.max = 720, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(constraints: BoxConstraints(maxWidth: max), child: child),
+      );
+}

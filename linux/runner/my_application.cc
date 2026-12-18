@@ -11,6 +11,70 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// Pencere durumu (boyut, ekran kaplama, tam ekran) ~/.config/yesim/pencere.ini
+// dosyasında saklanır; oyun bir sonraki açılışta kaldığı gibi açılır.
+static gchar* window_state_path() {
+  return g_build_filename(g_get_user_config_dir(), "yesim", "pencere.ini", nullptr);
+}
+
+static gboolean window_fullscreen = FALSE;
+
+static void save_window_state(GtkWindow* window) {
+  g_autoptr(GKeyFile) kf = g_key_file_new();
+  gint w = 0, h = 0;
+  gtk_window_get_size(window, &w, &h);
+  GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(window));
+  gboolean maximized = gw != nullptr && (gdk_window_get_state(gw) & GDK_WINDOW_STATE_MAXIMIZED);
+  g_key_file_set_integer(kf, "pencere", "genislik", w);
+  g_key_file_set_integer(kf, "pencere", "yukseklik", h);
+  g_key_file_set_boolean(kf, "pencere", "buyuk", maximized);
+  g_key_file_set_boolean(kf, "pencere", "tamekran", window_fullscreen);
+  g_autofree gchar* path = window_state_path();
+  g_autofree gchar* dir = g_path_get_dirname(path);
+  g_mkdir_with_parents(dir, 0700);
+  g_key_file_save_to_file(kf, path, nullptr);
+}
+
+static gboolean on_window_state(GtkWidget*, GdkEventWindowState* e, gpointer) {
+  window_fullscreen = (e->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+  return FALSE;
+}
+
+static gboolean on_delete(GtkWidget* widget, GdkEvent*, gpointer) {
+  // Tam ekran/büyütülmüş boyutu "normal" boyut olarak kaydetmeyelim.
+  GdkWindow* gw = gtk_widget_get_window(widget);
+  gboolean special = gw != nullptr &&
+      (gdk_window_get_state(gw) & (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN));
+  if (!special) {
+    save_window_state(GTK_WINDOW(widget));
+  } else {
+    // Yalnız bayrakları güncelle, önceki normal boyutu koru.
+    g_autoptr(GKeyFile) kf = g_key_file_new();
+    g_autofree gchar* path = window_state_path();
+    g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, nullptr);
+    g_key_file_set_boolean(kf, "pencere", "buyuk",
+                           (gdk_window_get_state(gw) & GDK_WINDOW_STATE_MAXIMIZED) != 0);
+    g_key_file_set_boolean(kf, "pencere", "tamekran", window_fullscreen);
+    g_autofree gchar* dir = g_path_get_dirname(path);
+    g_mkdir_with_parents(dir, 0700);
+    g_key_file_save_to_file(kf, path, nullptr);
+  }
+  return FALSE;
+}
+
+// F11: tam ekran aç/kapat (Flutter tuşu görmeden önce pencere yakalar).
+static gboolean on_key_press(GtkWidget* widget, GdkEventKey* e, gpointer) {
+  if (e->keyval == GDK_KEY_F11) {
+    if (window_fullscreen) {
+      gtk_window_unfullscreen(GTK_WINDOW(widget));
+    } else {
+      gtk_window_fullscreen(GTK_WINDOW(widget));
+    }
+    return TRUE;
+  }
+  return FALSE;
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -22,7 +86,38 @@ static void my_application_activate(GApplication* application) {
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
-  gtk_window_set_default_size(window, 1280, 720);
+  // Başlangıç boyutu: kayıtlı boyut, yoksa ekranın ~%80'i (16:10'a yakın).
+  {
+    gint w = 0, h = 0;
+    gboolean maximized = FALSE, fullscreen = FALSE;
+    g_autoptr(GKeyFile) kf = g_key_file_new();
+    g_autofree gchar* path = window_state_path();
+    if (g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, nullptr)) {
+      w = g_key_file_get_integer(kf, "pencere", "genislik", nullptr);
+      h = g_key_file_get_integer(kf, "pencere", "yukseklik", nullptr);
+      maximized = g_key_file_get_boolean(kf, "pencere", "buyuk", nullptr);
+      fullscreen = g_key_file_get_boolean(kf, "pencere", "tamekran", nullptr);
+    }
+    if (w < 480 || h < 480) {
+      GdkRectangle area = {0, 0, 1280, 800};
+      GdkDisplay* display = gdk_display_get_default();
+      GdkMonitor* monitor = display ? gdk_display_get_primary_monitor(display) : nullptr;
+      if (monitor == nullptr && display != nullptr) monitor = gdk_display_get_monitor(display, 0);
+      if (monitor != nullptr) gdk_monitor_get_workarea(monitor, &area);
+      h = MAX(640, area.height * 8 / 10);
+      w = MIN(area.width * 9 / 10, h * 16 / 10);
+    }
+    gtk_window_set_default_size(window, w, h);
+    if (maximized) gtk_window_maximize(window);
+    if (fullscreen) gtk_window_fullscreen(window);
+  }
+  GdkGeometry geo;
+  geo.min_width = 480;
+  geo.min_height = 560;
+  gtk_window_set_geometry_hints(window, nullptr, &geo, GDK_HINT_MIN_SIZE);
+  g_signal_connect(window, "window-state-event", G_CALLBACK(on_window_state), nullptr);
+  g_signal_connect(window, "delete-event", G_CALLBACK(on_delete), nullptr);
+  g_signal_connect(window, "key-press-event", G_CALLBACK(on_key_press), nullptr);
 
   // If you want to use a header bar, uncomment the following lines.
   // Header bars are commonly used in GNOME based desktop environments and
@@ -46,14 +141,17 @@ static void my_application_activate(GApplication* application) {
   }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+  // Linux'ta Impeller (GLES) büyük saydam gradyanları sert basamak gibi
+  // çiziyor (ana ekran kartı yarım, oyun arka planında şerit). Skia ile
+  // Android'deki görüntünün aynısı elde ediliyor.
+  fl_dart_project_set_enable_impeller(project, FALSE);
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
+  // İlk kare çizilene dek siyah yerine oyunun koyu yeşim masası görünsün.
+  gdk_rgba_parse(&background_color, "#0D1F18");
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));

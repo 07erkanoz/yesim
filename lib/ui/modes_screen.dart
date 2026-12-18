@@ -96,13 +96,19 @@ class _ModesScreenState extends State<ModesScreen> with SingleTickerProviderStat
             Expanded(
               child: LayoutBuilder(builder: (context, cons) {
                 final cols = cons.maxWidth > 760 ? 2 : 1;
-                return GridView.count(
-                  padding: const EdgeInsets.all(16),
-                  crossAxisCount: cols,
-                  mainAxisSpacing: 14,
-                  crossAxisSpacing: 14,
-                  childAspectRatio: cols == 2 ? 2.2 : 2.35,
-                  children: [for (var i = 0; i < cards.length; i++) PopIn(delay: Duration(milliseconds: 80 * i), child: cards[i])],
+                // Kart yüksekliği sabit: geniş pencerede kartlar boş alana gerilmez.
+                return ContentWidth(
+                  max: 1080,
+                  child: GridView(
+                    padding: const EdgeInsets.all(16),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 14,
+                      mainAxisExtent: 156,
+                    ),
+                    children: [for (var i = 0; i < cards.length; i++) PopIn(delay: Duration(milliseconds: 80 * i), child: cards[i])],
+                  ),
                 );
               }),
             ),
@@ -135,7 +141,9 @@ class _ModeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(14),
@@ -189,6 +197,7 @@ class _ModeCard extends StatelessWidget {
           ),
           const Icon(Icons.chevron_right_rounded, color: Colors.white70),
         ]),
+      ),
       ),
     );
   }

@@ -115,7 +115,7 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
               const Text('Serbest Oyun', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
             ]),
             Expanded(
-              child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
+              child: ContentWidth(max: 980, child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
                 _label('Tahta boyu'),
                 _segmented(['Küçük', 'Orta', 'Büyük', 'Klasik'], _group, (v) => setState(() {
                       _group = v;
@@ -162,9 +162,9 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
                         onSelected: (_) => setState(() => p.update((p) => p.theme = th.id)),
                       ),
                 ]),
-              ]),
+              ])),
             ),
-            Padding(
+            ContentWidth(max: 980, child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
               child: BigButton(
                 label: 'Başla',
@@ -174,7 +174,7 @@ class _FreePlayScreenState extends State<FreePlayScreen> {
                 glow: true,
                 onTap: _start,
               ),
-            ),
+            )),
           ]),
         ),
       ]),

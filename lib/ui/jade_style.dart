@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -65,13 +66,26 @@ class ChapterScenery extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           ColoredBox(color: baseDark),
-          Image.asset(
-            artwork(chapter.clamp(0, 23)),
-            fit: BoxFit.cover,
-            alignment: imgAlign,
-            filterQuality: FilterQuality.medium,
-            excludeFromSemantics: true,
-          ),
+          // Sahne resimleri 440 px: geniş pencerede (masaüstü, tablet) gerilince
+          // pikselleşmesin diye hafif alan derinliği bulanıklığı; taşlar net kalır.
+          LayoutBuilder(builder: (context, cons) {
+            final img = Image.asset(
+              artwork(chapter.clamp(0, 23)),
+              fit: BoxFit.cover,
+              alignment: imgAlign,
+              filterQuality: FilterQuality.medium,
+              excludeFromSemantics: true,
+            );
+            final side = cons.biggest.shortestSide;
+            if (!side.isFinite || side < 600) return img;
+            final sigma = ((side - 600) / 200 + 1.6).clamp(1.6, 4.0);
+            return ClipRect(
+              child: ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+                child: img,
+              ),
+            );
+          }),
           // Bölüm aşamasına göre çok zarif atmosferik ışık tonu (sabah, öğle, gün batımı, alacakaranlık)
           DecoratedBox(
             decoration: BoxDecoration(

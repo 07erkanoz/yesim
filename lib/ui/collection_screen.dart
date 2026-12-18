@@ -37,7 +37,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
               const SizedBox(width: 12),
             ]),
             Expanded(
-              child: ListView(padding: const EdgeInsets.all(16), children: [
+              child: ContentWidth(child: ListView(padding: const EdgeInsets.all(16), children: [
                 const Text('Taş setleri', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 PopIn(child: _autoCard()),
@@ -47,7 +47,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 const Text('Masalar', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 for (final t in tableThemes) _themeCard(t),
-              ]),
+              ])),
             ),
           ]),
         ),
