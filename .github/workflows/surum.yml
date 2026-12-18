@@ -81,6 +81,12 @@ jobs:
               }
           }
           EOF
+      - name: HD sahneleri APK dışında bırak
+        # assets/scenes/hd yalnız masaüstü/LifeOS içindir; telefonda küçük sahne kullanılır
+        # (kod HD dosya yoksa 440 px sürüme düşer). APK ~12 MB küçük kalır.
+        run: |
+          sed -i '\|assets/scenes/hd/|d' pubspec.yaml
+          rm -rf assets/scenes/hd
       - run: flutter build apk --release --build-name=${{ needs.hazirlik.outputs.surum }} --build-number=${{ needs.hazirlik.outputs.derleme }}
       - name: İmzayı doğrula
         run: |
