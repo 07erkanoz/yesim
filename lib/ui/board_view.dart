@@ -406,7 +406,9 @@ class _BoardPainter extends CustomPainter {
 
       final innerFace = faceRect.deflate(1.4);
       final top = RRect.fromRectAndRadius(innerFace, const Radius.circular(kW * 0.115));
-      if (mysteryBack) {
+      // Hafıza modunda "?" yalnız oynanabilir (serbest) taşlarda: hangisini
+      // çevirebileceğin bir bakışta görünsün.
+      if (mysteryBack && (!c.memory || board.isFree(i))) {
         final q = TextPainter(
           text: const TextSpan(
               text: '?',
@@ -433,6 +435,9 @@ class _BoardPainter extends CustomPainter {
         _giftBadge(canvas, faceRect.topRight + const Offset(-14, 14));
       }
       final free = board.isFree(i);
+      if (!free && showBack && c.memory) {
+        canvas.drawRRect(top, Paint()..color = Color.fromRGBO(6, 24, 18, 0.42 * alpha));
+      }
       if (!free && !showBack) {
         // Altta kalan taşlar kirli koyu gri olmaz; temiz serin-porselen gölge tonuyla
         // üstteki parlak beyaz taşlardan doğal 3B katman farkıyla ayrılır.

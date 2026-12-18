@@ -346,6 +346,15 @@ class Game {
           (e is TrayEntry && e.matchedWith != null))
       .length;
 
+  /// Hafıza modu: bütün taşlar yüzü kapalı başlar (gizemli taş gibi çizilir);
+  /// hangilerinin açık görüneceğine arayüz karar verir.
+  void makeMemory() {
+    specials.clear();
+    for (var i = 0; i < board.size; i++) {
+      specials[i] = Special.mystery;
+    }
+  }
+
   TapResult tap(int slot) {
     if (!board.present[slot]) return Ignored();
     if (!board.isFree(slot)) return Blocked(slot, board.blockersOf(slot));

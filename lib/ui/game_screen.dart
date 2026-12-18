@@ -23,7 +23,7 @@ import 'reward_overlay.dart';
 import 'tile_art.dart';
 import 'widgets.dart';
 
-enum GameMode { adventure, free, daily, zen }
+enum GameMode { adventure, free, daily, zen, memory }
 
 enum _ViewAction { toggle3d, toggleLargeTiles, zoomIn, zoomOut, fit }
 
@@ -122,6 +122,7 @@ class GameConfig {
           placement: SceneryPlacement.table,
         );
       case GameMode.zen:
+      case GameMode.memory:
         return ChapterScenery.level(
           _zenSceneLevel(level ?? 0),
           placement: SceneryPlacement.table,
@@ -247,6 +248,35 @@ class GameConfig {
     );
   }
 
+  /// Hafıza: taşlar yüzü kapalı; serbest bir taşı çevir, eşini hatırla.
+  factory GameConfig.memory(int round) {
+    const shapesMem = ['kare', 'oval', 'elmas', 'kelebek', 'yurek', 'kubbe'];
+    final shape = shapesMem[round % shapesMem.length];
+    final layout = generateLayout(
+      'hafiza_$round',
+      'Hafıza',
+      GenParams(cols: 5, rows: 5, layers: 2, shape: shape, shrink: 0.2, offsetChance: 0.2, seed: 700 + round),
+    );
+    final scene = sceneFor(_zenSceneLevel(round + 3));
+    return GameConfig(
+      mode: GameMode.memory,
+      layout: layout.size >= 24
+          ? layout
+          : generateLayout('hafiza_$round', 'Hafıza', GenParams(cols: 5, rows: 5, layers: 2, shape: 'kare', seed: round)),
+      seed: DateTime.now().microsecondsSinceEpoch & 0x1FFFFFF,
+      distinctGroups: 10,
+      difficulty: 0.2,
+      title: 'Hafıza',
+      subtitle: 'Tahta ${round + 1} · çevir, hatırla, eşle',
+      level: round,
+      tableTop: scene.top,
+      tableBottom: scene.bottom,
+      accent: scene.accent,
+      pattern: scene.pattern,
+      palette: TilePalette.byId(Progress.instance.tileSet),
+    );
+  }
+
   factory GameConfig.daily(DateTime d) {
     final spec = dailySpec(d);
     return GameConfig(
@@ -338,6 +368,7 @@ class _GameScreenState extends State<GameScreen> {
   Progress get prog => Progress.instance;
   bool get adventure => cfg.mode == GameMode.adventure;
   bool get zen => cfg.mode == GameMode.zen;
+  bool get memory => cfg.mode == GameMode.memory;
 
   @override
   void initState() {
@@ -375,10 +406,16 @@ class _GameScreenState extends State<GameScreen> {
         cfg.seed,
         distinctGroups: cfg.distinctGroups,
         difficulty: cfg.difficulty,
-        trayMode: !prog.classicSolitaire,
+        trayMode: !prog.classicSolitaire && !memory,
       )..assignSpecials(cfg.rates);
+      if (memory) game.makeMemory();
     }
     _c = BoardController(game, onEvent: _onEvent);
+    if (memory) {
+      // Kurulumda açılmış olabilecek serbest taşları da kapat.
+      _c!.memory = true;
+      _c!.revealed.clear();
+    }
     _c!.largeTiles = prog.largeTiles;
     _c!.onSpecial = _onSpecial;
     _c!.onThaw = () => questBump('ice');
@@ -875,16 +912,16 @@ class _GameScreenState extends State<GameScreen> {
       final seed = adventure || cfg.mode == GameMode.daily
           ? cfg.seed
           : DateTime.now().microsecondsSinceEpoch & BoardCode.maxSeed;
-      old.newGame(
-        Game.newGame(
+      final fresh = Game.newGame(
           old.game.layout,
           seed,
           geometry: old.game.geo,
           distinctGroups: cfg.distinctGroups,
           difficulty: cfg.difficulty,
-          trayMode: !prog.classicSolitaire,
-        )..assignSpecials(cfg.rates),
-      );
+          trayMode: !prog.classicSolitaire && !memory,
+        )..assignSpecials(cfg.rates);
+      if (memory) fresh.makeMemory();
+      old.newGame(fresh);
       _applyTalents();
     });
     prog.recordStart(cfg.mode.name);
@@ -1002,6 +1039,10 @@ class _GameScreenState extends State<GameScreen> {
                           ? '${cfg.title} tamam!'
                           : 'Tahta temizlendi!',
                       extras: [
+                        if (memory)
+                          _c!.memoryMisses == 0
+                              ? 'Hiç yanlış çevirmeden!'
+                              : 'Yanlış çevirme: ${_c!.memoryMisses}',
                         if (!zen && _c!.score > 0)
                           _newBestScore
                               ? 'Skor: ${_c!.score} · Yeni Rekor!'
@@ -1016,11 +1057,16 @@ class _GameScreenState extends State<GameScreen> {
                           ? _next
                           : cfg.mode == GameMode.daily
                           ? () => Navigator.of(context).maybePop()
+                          : memory
+                          ? () => Navigator.of(context).pushReplacement(
+                              fadeRoute(GameScreen(config: GameConfig.memory((cfg.level ?? 0) + 1))))
                           : _restart,
                       nextLabel: adventure
                           ? 'Sonraki bölüm'
                           : cfg.mode == GameMode.daily
                           ? 'Takvime dön'
+                          : memory
+                          ? 'Sonraki tahta'
                           : 'Yeni oyun',
                       onReplay: _restart,
                       onMenu: () => Navigator.of(context).maybePop(),

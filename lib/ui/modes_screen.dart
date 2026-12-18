@@ -38,6 +38,8 @@ class _ModesScreenState extends State<ModesScreen> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final pal = TilePalette.byId(p.tileSet);
     final zenSave = p.savedGame('zen');
+    final memSave = p.savedGame('memory');
+    final memRound = p.modeStats['memory']?.won ?? 0;
     final cards = [
       _ModeCard(
         title: 'Zen',
@@ -49,6 +51,17 @@ class _ModesScreenState extends State<ModesScreen> with SingleTickerProviderStat
         palette: pal,
         anim: _a,
         onTap: () => _go(GameScreen(config: zenSave != null ? GameConfig.fromSave(zenSave) : GameConfig.zen(p.zenBoards))),
+      ),
+      _ModeCard(
+        title: 'Hafıza',
+        text: 'Taşlar yüzü kapalı. Açık bir taşı çevir, eşini hatırla; yanlışsa ikisi de geri kapanır.',
+        stat: '$memRound tahta',
+        icon: Icons.psychology_rounded,
+        color: const Color(0xFF2B4C8C),
+        faces: const [21, 21, 30],
+        palette: pal,
+        anim: _a,
+        onTap: () => _go(GameScreen(config: memSave != null ? GameConfig.fromSave(memSave) : GameConfig.memory(memRound))),
       ),
       _ModeCard(
         title: "3'lü Tepsi",

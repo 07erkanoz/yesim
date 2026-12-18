@@ -109,6 +109,7 @@ Widget _startScreen() {
   if (s == 'tray') return const TrayScreen();
   if (s == 'link') return const LinkScreen();
   if (s == 'zen') return GameScreen(config: GameConfig.zen(0));
+  if (s == 'memory') return GameScreen(config: GameConfig.memory(0));
   if (s.startsWith('level:')) return GameScreen(config: GameConfig.level(int.parse(s.substring(6))));
   return const HomeScreen();
 }

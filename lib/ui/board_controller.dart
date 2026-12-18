@@ -250,6 +250,7 @@ class BoardController extends ChangeNotifier {
       !autoCompleting &&
       shuffleT < 0 &&
       _dragonQueue.isEmpty &&
+      !memory &&
       game.canAutoComplete;
 
   /// Oyun saati gerçek zamanla ilerler (animasyon olmasa da). Ekran her
@@ -353,6 +354,17 @@ class BoardController extends ChangeNotifier {
     frozen = now;
   }
 
+  /// Hafıza modu: taşlar yüzü kapalı; dokununca çevrilir, eş değilse geri kapanır.
+  bool memory = false;
+
+  /// Hafıza modunda eşleşmeyen çevirme sayısı.
+  int memoryMisses = 0;
+  bool _memoryBusy = false;
+  int _memoryGen = 0;
+
+  /// Eş olmayan iki taşın açık kalma süresi (sn).
+  static const memoryPeek = 1.0;
+
   bool isHiddenMystery(int i) => game.specialOf(i) == Special.mystery && !revealed.contains(i);
 
   BoardController(this.game, {this.onEvent}) {
@@ -386,6 +398,9 @@ class BoardController extends ChangeNotifier {
 
   void newGame(Game g) {
     game = g;
+    memoryMisses = 0;
+    _memoryBusy = false;
+    _memoryGen++;
     flyers.clear();
     trayFlyers.clear();
     traySlotX.clear();
@@ -437,7 +452,7 @@ class BoardController extends ChangeNotifier {
     frozen = _frozenNow();
     _wasLocked = board.locks.isNotEmpty && !board.unlocked;
     for (var i = 0; i < n; i++) {
-      if (game.specialOf(i) == Special.mystery && board.present[i] && board.isFree(i)) revealed.add(i);
+      if (!memory && game.specialOf(i) == Special.mystery && board.present[i] && board.isFree(i)) revealed.add(i);
     }
     if (deal) {
       // Katman katman, soldan-üstten dalga halinde dağıtım.
@@ -769,6 +784,37 @@ class BoardController extends ChangeNotifier {
     _kick();
   }
 
+  /// Hafıza modu dokunuşu: serbest kapalı taşı çevirir. false dönerse dokunuş
+  /// yok sayılır (iki taş açıkken beklenir ya da zaten açık taşa dokunuldu).
+  bool _memoryTap(int i) {
+    if (_memoryBusy) return false;
+    if (!board.isFree(i) || !board.present[i]) return true; // kilitli taş geri bildirimi
+    final first = game.selected;
+    if (!revealed.contains(i)) {
+      revealed.add(i);
+      vis[i].reveal = 0;
+      _kick();
+    } else if (first == i) {
+      return false; // açık taşa ikinci dokunuş seçimi bırakmasın
+    }
+    if (first != null && first != i && !TileFace.matches(board.faces[first], board.faces[i])) {
+      // Eş değil: ikisi de kısa süre açık kalır, sonra kapanır.
+      _memoryBusy = true;
+      memoryMisses++;
+      final gen = ++_memoryGen;
+      Future<void>.delayed(Duration(milliseconds: (memoryPeek * 1000).round()), () {
+        if (gen != _memoryGen) return;
+        revealed
+          ..remove(first)
+          ..remove(i);
+        game.selected = null;
+        _memoryBusy = false;
+        _kick();
+      });
+    }
+    return true;
+  }
+
   double _pan(int i) {
     if (camera.isEmpty) return 0;
     return ((slotRect(i).center.dx - camera.left) / camera.width) * 1.6 - 0.8;
@@ -781,6 +827,7 @@ class BoardController extends ChangeNotifier {
     dragCancel();
     final i = hitTest(view);
     if (i == null) return;
+    if (memory && !_memoryTap(i)) return;
     _clearHint();
     _freeBefore = board.freeSlots().toSet();
     final prevTray = game.trayMode ? List<int>.of(game.tray) : const <int>[];
@@ -942,7 +989,7 @@ class BoardController extends ChangeNotifier {
         ..glint = 0
         ..glintDelay = 0.22 + k * 0.06
         ..pop = popDur + 0.22 + k * 0.06;
-      if (game.specialOf(i) == Special.mystery && !revealed.contains(i)) {
+      if (!memory && game.specialOf(i) == Special.mystery && !revealed.contains(i)) {
         revealed.add(i);
         vis[i].reveal = -0.3 - k * 0.06;
       }

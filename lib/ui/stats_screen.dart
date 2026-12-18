@@ -12,6 +12,7 @@ class StatsScreen extends StatelessWidget {
     ('adventure', 'Macera', Icons.map_rounded, Color(0xFF1F7A63)),
     ('daily', 'Günlük Bulmaca', Icons.calendar_month_rounded, Color(0xFF2B4C8C)),
     ('zen', 'Zen', Icons.spa_rounded, Color(0xFF1F7A63)),
+    ('memory', 'Hafıza', Icons.psychology_rounded, Color(0xFF2B4C8C)),
     ('free', 'Serbest Oyun', Icons.dashboard_customize_rounded, Color(0xFFB3362C)),
     ('tray', "3'lü Tepsi", Icons.view_week_rounded, Color(0xFFE2A93B)),
     ('link', 'Bağla', Icons.hub_rounded, Color(0xFF2B4C8C)),
